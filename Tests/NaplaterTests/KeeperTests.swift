@@ -206,7 +206,7 @@ struct KeeperTests {
     #expect(lidJob.running?.deadline == clock.now.uptime + 605)
     #expect(assertions.kinds.count == 2)
     #expect(Words.lid(keeper.lid) == "Starting")
-    keeper.hear(.held(5))
+    keeper.hear(.held(5, plan: 1))
     #expect(keeper.lid.isHeld && Words.lid(keeper.lid) == nil)
     clock.pass(600)
     #expect(keeper.state == .off)
@@ -248,7 +248,7 @@ struct KeeperTests {
   @Test func inAClosedMacTheDisplayMayTurnOff() {
     let keeper = keeper()
     keeper.turnOnWithLid()
-    keeper.hear(.held(5))
+    keeper.hear(.held(5, plan: 1))
     keeper.hear(.alone(true))
     #expect(assertions.kinds == [Assertion.Kind.system.rawValue])
     keeper.hear(.alone(false))
@@ -262,7 +262,7 @@ struct KeeperTests {
   func whatTheGuardEndsIsOverAndSaid(reason: LidEnd, words: String) {
     let keeper = keeper()
     keeper.turnOnWithLid()
-    keeper.hear(.held(5))
+    keeper.hear(.held(5, plan: 1))
     keeper.hear(.ended(reason))
     #expect(keeper.state == .off)
     #expect(assertions.entries.isEmpty)
@@ -275,7 +275,7 @@ struct KeeperTests {
     let keeper = keeper()
     keeper.turnOn(.endless)
     keeper.hear(.ended(.gone))
-    keeper.hear(.held(5))
+    keeper.hear(.held(5, plan: 1))
     #expect(keeper.state == .awake(.never, nil))
     #expect(!keeper.lid.isHeld)
   }
@@ -283,11 +283,11 @@ struct KeeperTests {
   @Test func aDeadGuardIsNotConfirmed() {
     let keeper = keeper()
     keeper.turnOnWithLid()
-    keeper.hear(.held(5))
+    keeper.hear(.held(5, plan: 1))
     lidJob.die()
     #expect(!keeper.lid.isHeld)
     #expect(Words.lid(keeper.lid) == "Not confirmed. Turn it off and on")
-    keeper.hear(.held(6))
+    keeper.hear(.held(6, plan: 1))
     #expect(keeper.lid.isHeld)
   }
 
@@ -331,19 +331,58 @@ struct KeeperTests {
     let keeper = keeper()
     lidJob.locks = false
     keeper.turnOnWithLid()
-    keeper.hear(.held(5))
+    keeper.hear(.held(5, plan: 1))
     let start = ContinuousClock.now
-    while !keeper.lid.isUnlocked {
+    while keeper.lid.lock != .later {
       try #require(ContinuousClock.now - start < .seconds(60))
       try await Task.sleep(for: .milliseconds(1))
     }
     #expect(Words.lid(keeper.lid) == "Will sleep: password is not asked immediately")
     lidJob.locks = true
     keeper.askAboutLock()
-    while keeper.lid.isUnlocked {
+    while keeper.lid.lock == .later {
       try #require(ContinuousClock.now - start < .seconds(60))
       try await Task.sleep(for: .milliseconds(1))
     }
     #expect(Words.lid(keeper.lid) == nil)
+  }
+
+  /// Between two guards a closed Mac would sleep.
+  @Test func anotherEndNeverEndsTheGuard() {
+    let keeper = keeper()
+    keeper.turnOnWithLid(.seconds(600))
+    keeper.hear(.held(5, plan: 1))
+    keeper.hear(.alone(true))
+    keeper.turnOn(.seconds(900))
+    #expect(keeper.lid.isHeld)
+    keeper.turnOnWithLid(.until(clock.now.date + 1200))
+    #expect(keeper.lid.isHeld)
+    clock.set(ahead: 3)
+    keeper.settle()
+    store.update { $0.batteryLimit = 40 }
+    #expect(keeper.lid.isHeld && keeper.lid.isWanted)
+    #expect(lidJob.stops == 0 && lidJob.starts == 5)
+    keeper.turnOff()
+    #expect(lidJob.stops == 1)
+  }
+
+  /// It still has to put the Mac to sleep.
+  @Test(arguments: LidEnd.allCases)
+  func aGuardThatEndsByItselfIsNotStopped(reason: LidEnd) {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5, plan: 1))
+    keeper.hear(.ended(reason))
+    #expect(keeper.state == .off && lidJob.running == nil)
+    #expect(lidJob.stops == 0)
+  }
+
+  @Test func theSameWishAgainChangesNothing() {
+    let keeper = keeper()
+    keeper.turnOnWithLid(.endless)
+    keeper.hear(.held(5, plan: 1))
+    keeper.turnOnWithLid(.endless)
+    #expect(keeper.lid.isHeld && !keeper.lid.isStarting)
+    #expect(lidJob.starts == 1)
   }
 }

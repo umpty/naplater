@@ -9,7 +9,7 @@ import OSLog
 /// the run loop go on, and with it the next wish into the middle of this one.
 @MainActor
 package final class SystemLidJob: LidJob {
-  package static let word = "lid-guard"
+  package nonisolated static let word = "lid-guard"
   private static let label = "io.github.umpty.naplater.lid"
   /// How long the guard may take until it says that it holds the lid.
   private static let patience = Duration.seconds(10)
@@ -18,8 +18,9 @@ package final class SystemLidJob: LidJob {
   private let launchd: Launchd
   private let application: Int32
   private let guards = ProcessWatch()
-  /// What launchd should have, and nothing when that is no job. Only the last wish counts.
-  private var wish: [String]?
+  /// What the guard should do, and nothing when there should be none. Only the last wish counts.
+  private var wish: LidPlan?
+  private var lastNumber = 0
   private var isAsked = false
   private var asking: Task<Void, Never>?
   private var waiting: Task<Void, Never>?
@@ -38,13 +39,23 @@ package final class SystemLidJob: LidJob {
   package var hasLid: Bool { RootDomain.isLidClosed != nil }
 
   package func start(limit: Int, deadline: TimeInterval?) {
-    ask([Self.word, "\(application)", "\(limit)", deadline.map { "\($0)" } ?? "-"])
+    lastNumber += 1
+    ask(
+      LidPlan(number: lastNumber, application: application, limit: limit, deadline: deadline))
   }
 
-  package func stop() { ask(nil) }
+  package func stop() {
+    leave()
+    ask(nil)
+  }
 
-  package func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) {
+  package func leave() {
     waiting?.cancel()
+    guards.watch(nil) {}
+  }
+
+  package func confirm(_ process: Int32, plan: Int, ended: @escaping @MainActor () -> Void) {
+    if plan == lastNumber { waiting?.cancel() }
     guards.watch(process, ended: ended)
   }
 
@@ -65,11 +76,10 @@ package final class SystemLidJob: LidJob {
     return nil
   }
 
-  private func ask(_ wish: [String]?) {
+  private func ask(_ wish: LidPlan?) {
     self.wish = wish
     isAsked = true
     waiting?.cancel()
-    guards.watch(nil) {}
     guard asking == nil else { return }
     asking = Task {
       while isAsked {
@@ -89,6 +99,7 @@ package final class SystemLidJob: LidJob {
   }
 
   private func waitForGuard() {
+    waiting?.cancel()
     waiting = Task {
       try? await Task.sleep(for: Self.patience)
       if !Task.isCancelled { report("the guard did not answer") }
@@ -117,19 +128,24 @@ private struct Launchd: Sendable {
   private var domain: String { "gui/\(getuid())" }
   private var job: String { "\(domain)/\(label)" }
 
-  /// Replaces what is there by a job with these words, or by nothing. Says what went wrong.
-  @concurrent func have(_ words: [String]?) async -> String? {
+  /// Makes the guard follow this plan, or ends it. Says what went wrong.
+  @concurrent func have(_ plan: LidPlan?) async -> String? {
     do {
-      var answer = try await run(["bootout", job])
-      guard let words else {
+      guard let plan else {
+        let answer = try await run(["bootout", job])
         try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: planFile)
         return try await isKnown() ? "bootout: \(answer.text)" : nil
       }
-      try write(words)
+      try write(plan)
+      // A guard that runs reads the plan again and holds the lid all the while. Another one in its place would leave a
+      // moment without, and a closed Mac sleeps in that moment.
+      if try await run(["kill", "SIGUSR1", job]).status == 0 { return nil }
+      var answer = try await run(["bootout", job])
       for _ in 0..<Self.mostAttempts {
         answer = try await run(["bootstrap", domain, file.path(percentEncoded: false)])
         if answer.status == 0 { return nil }
-        // Most often the one before is still there. It has other words, so it goes first.
+        // Most often the one before is still there, and does not run.
         _ = try await run(["bootout", job])
         try await Task.sleep(for: Self.attemptInterval)
       }
@@ -147,17 +163,26 @@ private struct Launchd: Sendable {
     return true
   }
 
-  private func write(_ words: [String]) throws {
+  private var planFile: URL { file.deletingPathExtension().appendingPathExtension("json") }
+
+  private func write(_ plan: LidPlan) throws {
+    let words = [SystemLidJob.word, planFile.path(percentEncoded: false)]
     let description: [String: Any] = [
       "Label": label, "ProgramArguments": [program.path(percentEncoded: false)] + words,
       "RunAtLoad": true, "KeepAlive": ["SuccessfulExit": false], "ThrottleInterval": 1,
       "ExitTimeOut": 20, "ProcessType": "Interactive", "EnvironmentVariables": environment,
     ]
-    let folder = file.deletingLastPathComponent()
     try FileManager.default.createDirectory(
-      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    try PropertyListSerialization.data(fromPropertyList: description, format: .xml, options: 0)
-      .write(to: file, options: .atomic)
+      at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    try write(JSONEncoder().encode(plan), to: planFile)
+    try write(
+      PropertyListSerialization.data(fromPropertyList: description, format: .xml, options: 0),
+      to: file)
+  }
+
+  private func write(_ data: Data, to file: URL) throws {
+    try data.write(to: file, options: .atomic)
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o600], ofItemAtPath: file.path(percentEncoded: false))
   }

@@ -6,6 +6,8 @@ package enum Command: Sendable, Equatable {
   case version
   case status
   case off
+  /// For as long as Turn On lasts.
+  case turnOn
   case on(Length)
   /// The number of a process, which has a name only when it is there.
   case waitFor(Int32)
@@ -21,7 +23,7 @@ package enum Command: Sendable, Equatable {
     2h, 90m, 1h30m   Keeps the Mac awake for that long
     until 18:00      Until that time, also as 6pm
     while <pid>      Until that process ends
-    on               Until it is turned off
+    on               As Turn On in the menu
     off              Lets the Mac sleep
     status           Says how things are, and what else keeps the Mac awake
 
@@ -65,7 +67,7 @@ package enum Command: Sendable, Equatable {
     let command: Command
     switch first {
     case "status": command = .status
-    case "on": command = .on(.endless)
+    case "on": command = .turnOn
     case "off": command = .off
     case "until": command = .on(.until(try time(rest.popFirst(), now, calendar)))
     case "while": command = .waitFor(try process(rest.popFirst()))

@@ -16,12 +16,19 @@ enum Program {
 
   private struct Failure: Error { let text: String }
 
-  /// Opened from the Finder it is the application, typed in a terminal the command.
+  /// launchd names every application that macOS opens. A script has no terminal either, and must not start a second
+  /// copy, which would end the first.
+  private static var isOpenedByMacOS: Bool {
+    let name = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] ?? ""
+    return getppid() == 1 && name.hasPrefix("application.io.github.umpty.naplater.")
+  }
+
+  /// Opened by macOS it is the application, typed or called the command.
   @MainActor
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
     if arguments.first == SystemLidJob.word { return guardLid(Array(arguments.dropFirst())) }
-    if arguments.isEmpty, isatty(STDIN_FILENO) == 0 { return start() }
+    if arguments.isEmpty, isOpenedByMacOS { return start() }
     do {
       let (command, options) = try Command.parse(
         arguments, now: Date(), .autoupdatingCurrent)
@@ -47,7 +54,7 @@ enum Program {
       isRequired = false
     case .on(.seconds(let count)): wish = .seconds(count)
     case .on(.until(let date)): wish = .until(date)
-    case .on: wish = .endless
+    case .turnOn, .on: wish = .on
     case .waitFor(let process):
       guard SystemSurroundings.exists(process) else {
         throw Failure(text: "there is no process \(process)")
@@ -70,6 +77,9 @@ enum Program {
       throw Failure(text: "macOS does not confirm this")
     }
     if isRequired, !isAwake { throw Failure(text: "the Mac is not kept awake") }
+    if options.withLid, report?.withLid != true {
+      throw Failure(text: "the Mac will sleep when its lid is closed")
+    }
   }
 
   /// The guard needs a moment to start.
@@ -77,7 +87,9 @@ enum Program {
   private static func waitForLid() throws -> Report {
     let limit = ContinuousClock.now + startLimit
     while ContinuousClock.now < limit {
-      if let report = try send(Request(.report), starts: false), report.withLid { return report }
+      if let report = try send(Request(.report), starts: false), report.isLidSettled {
+        return report
+      }
       Thread.sleep(forTimeInterval: attemptInterval / .seconds(1))
     }
     throw Failure(text: "the Mac still sleeps when its lid is closed")

@@ -25,6 +25,7 @@ package struct Holder: Sendable, Equatable {
   /// which the Mac is awake with a dark display.
   private static let system: Set = [
     Assertion.Kind.system.rawValue, "PreventSystemSleep", "NoIdleSleepAssertion",
+    "InternalPreventSleep",
   ]
   private static let display: Set = [
     Assertion.Kind.display.rawValue, "NoDisplaySleepAssertion", activity,
@@ -99,6 +100,7 @@ package struct Holder: Sendable, Equatable {
     case "mds", "mds_stores", "mdworker_shared": "Spotlight"
     case "powerd": "macOS"
     case "rcd": "Media Keys"
+    case Assertion.sleepSetting: "Setting of macOS"
     case "kernel": "Device"
     default: nil
     }
@@ -108,6 +110,7 @@ package struct Holder: Sendable, Equatable {
     if assertion.resources.contains(where: { $0.hasPrefix("audio-in") }) { return "Microphone" }
     if assertion.resources.contains(where: { $0.hasPrefix("audio-out") }) { return "Sound" }
     if assertion.name.lowercased().hasSuffix(".playback") { return "Sound" }
+    if assertion.processName == Assertion.sleepSetting { return "Sleep is switched off" }
     if assertion.processName == "backupd" { return "Backup" }
     if assertion.processName == "caffeinate" { return caffeinate(assertion.details) }
     for text in [assertion.reason, assertion.name] where isForPeople(text) {

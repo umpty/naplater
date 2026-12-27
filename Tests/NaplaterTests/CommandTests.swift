@@ -32,7 +32,7 @@ struct CommandTests {
 
   @Test func readsTheOthers() throws {
     #expect(try parse("") == .status)
-    #expect(try parse("on") == .on(.endless))
+    #expect(try parse("on") == .turnOn)
     #expect(try parse("off --json") == .off)
     #expect(try parse("while 412") == .waitFor(412))
     #expect(try parse("nonsense --help") == .help)
@@ -78,7 +78,7 @@ struct AnswerTests {
     #expect(report.secondsLeft == 7200)
     #expect(report.process == getpid())
     #expect(application.answer(Request(.until(stage.clock.now.date + 60))).secondsLeft == 60)
-    #expect(application.answer(Request(.endless)).until == nil)
+    #expect(application.answer(Request(.on)).until == nil)
     #expect(application.answer(Request(.report)).state == .awake)
     #expect(application.answer(Request(.off)).state == .off)
   }
@@ -94,16 +94,47 @@ struct AnswerTests {
     #expect(report.state == .off)
   }
 
-  @Test func staysAwakeWithTheLidClosed() {
+  /// The setting of the password is read beside everything else.
+  private func settled(_ application: Application) async throws -> Report {
+    let start = ContinuousClock.now
+    while !application.answer(Request(.report)).isLidSettled {
+      try #require(ContinuousClock.now - start < .seconds(60))
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    return application.answer(Request(.report))
+  }
+
+  @Test func staysAwakeWithTheLidClosed() async throws {
     let application = stage.application()
-    #expect(!application.answer(Request(.endless, withLid: true)).withLid)
-    let report = application.answer(Request(.lidNews(.held(5))))
+    #expect(!application.answer(Request(.on, withLid: true)).withLid)
+    _ = application.answer(Request(.lidNews(.held(5, plan: 1))))
+    let report = try await settled(application)
     #expect(report.withLid)
     #expect(
       Answer(report: report, others: [], now: Date()).line == "Awake, also with the lid closed")
+    // Another end keeps the lid, and says so at once.
+    #expect(application.answer(Request(.seconds(10_800))).withLid)
     stage.lidJob.hasLid = false
-    let problem = application.answer(Request(.endless, withLid: true)).problem
+    let problem = application.answer(Request(.on, withLid: true)).problem
     #expect(problem == "This Mac has no lid")
+  }
+
+  @Test(arguments: [false, nil]) func neverPromisesTheLidWithoutTheLock(locks: Bool?) async throws {
+    let application = stage.application()
+    stage.lidJob.locks = locks
+    _ = application.answer(Request(.on, withLid: true))
+    _ = application.answer(Request(.lidNews(.held(5, plan: 1))))
+    let report = try await settled(application)
+    #expect(!report.withLid)
+    let answer = Answer(report: report, others: [], now: Date())
+    #expect(answer.line.hasPrefix("Awake\nWith the lid closed: will sleep"))
+    #expect(try answer.json().contains("\"withLid\":false"))
+  }
+
+  @Test func onLastsAsLongAsTurnOn() {
+    let application = stage.application()
+    application.settings.update { $0.onMinutes = 15 }
+    #expect(application.answer(Request(.on)).secondsLeft == 900)
   }
 
   @Test func waitsForAProcess() {
@@ -135,8 +166,8 @@ struct AnswerTests {
   @Test func saysWhenItIsNotSure() {
     stage.assertions.refuses = [.system]
     #expect(
-      Answer(report: answer(.endless).1, others: [], now: Date()).line == "Not confirmed by macOS")
+      Answer(report: answer(.on).1, others: [], now: Date()).line == "Not confirmed by macOS")
     stage.assertions.refuses = []
-    #expect(Answer(report: answer(.endless).1, others: [], now: Date()).line == "Awake")
+    #expect(Answer(report: answer(.on).1, others: [], now: Date()).line == "Awake")
   }
 }

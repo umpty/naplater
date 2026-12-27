@@ -26,11 +26,19 @@ package final class SystemAssertions: Assertions {
     // SAFETY: the call hands over one reference to the dictionary, which is taken here.
     guard unsafe IOPMCopyAssertionsByProcess(&answer) == kIOReturnSuccess else { return nil }
     guard let answer = unsafe answer?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else {
-      return drivers()
+      return drivers() + setting()
     }
     return answer.flatMap { process, entries in
       entries.compactMap { Assertion(process: process.int32Value, entry: $0) }
-    } + drivers()
+    } + drivers() + setting()
+  }
+
+  /// `pmset disablesleep` prevents all sleep for everybody, and is in no list.
+  private func setting() -> [Assertion] {
+    guard RootDomain.property("SleepDisabled") as? Bool == true else { return [] }
+    var assertion = Assertion(id: 0, process: 0, type: Assertion.Kind.system.rawValue, name: "")
+    assertion.processName = Assertion.sleepSetting
+    return [assertion]
   }
 
   /// What the drivers in the kernel hold, which is in a list of its own.

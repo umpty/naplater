@@ -13,6 +13,7 @@ enum Theme {
   enum Size {
     static let small: CGFloat = 16
     static let control: CGFloat = 24
+    static let mark: CGFloat = 64
     static let row: CGFloat = 40
     static let rowWithNote: CGFloat = 52
     static let fieldWidth: CGFloat = 144

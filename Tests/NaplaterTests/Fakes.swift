@@ -104,8 +104,20 @@ final class FakeLidJob: LidJob {
     running = (limit, deadline)
   }
 
-  func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) { self.ended = ended }
-  func stop() { running = nil }
+  /// Every guard that was ended from here.
+  private(set) var stops = 0
+
+  func confirm(_ process: Int32, plan: Int, ended: @escaping @MainActor () -> Void) {
+    self.ended = ended
+  }
+
+  func leave() { running = nil }
+
+  func stop() {
+    if running != nil { stops += 1 }
+    running = nil
+  }
+
   func settle() async {}
   func locksAtOnce() async -> Bool? { locks }
   func die() { ended() }

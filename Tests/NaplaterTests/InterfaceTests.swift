@@ -252,6 +252,13 @@ struct InterfaceTests {
     #expect(keys == ["q", "w"])
   }
 
+  @Test func asksAQuestionWithoutHoldingAnythingUp() {
+    var isAgreed = false
+    let question = QuestionWindow("Move?", yes: "Move", no: "Not Now") { isAgreed = true }
+    #expect(question.window.title == "naplater" && !question.window.isVisible)
+    #expect(NSApplication.shared.modalWindow == nil && !isAgreed)
+  }
+
   @Test func offersTheLidOnlyWhereThereIsOne() throws {
     open()
     let item = try #require(menu.items.first { $0.title == "With Lid Closed" })
@@ -259,7 +266,7 @@ struct InterfaceTests {
     try click("With Lid Closed")
     open()
     #expect(item.state == .on && item.subtitle == "Starting")
-    application.keeper.hear(.held(5))
+    application.keeper.hear(.held(5, plan: 1))
     application.menu.follow()
     #expect(item.state == .on && item.subtitle == nil)
     try click("Turn Off")

@@ -77,4 +77,13 @@ struct HolderTests {
     #expect(holder.name.hasPrefix("Evilapp!") || holder.name.hasPrefix("Evil app!"))
     #expect(all([assertion(41, "\u{200b}")])[0].name == "Process 41")
   }
+
+  @Test func showsWhatPreventsAllSleep() {
+    let list = [
+      assertion(0, Assertion.sleepSetting, ""),
+      assertion(50, "helper", "Installing", type: "InternalPreventSleep"),
+    ]
+    #expect(all(list).map(\.name) == ["Setting of macOS", "helper"])
+    #expect(all(list)[0].reasons == ["Sleep is switched off"])
+  }
 }

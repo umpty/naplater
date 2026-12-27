@@ -175,13 +175,18 @@ if out.lastPathComponent == "images" {
     guard let running = running() else { return nil }
     var rest = children(AXUIElementCreateApplication(running.processIdentifier))
     while let element = rest.popLast() {
-      if name(element) == label { return element }
+      let names = [kAXTitleAttribute, kAXDescriptionAttribute].map {
+        attribute(element, $0) as? String
+      }
+      if names.contains(label) { return element }
       rest += children(element)
     }
     return nil
   }
   let move = button("Move")
   check("it offers to move", move != nil)
+  let answer = run("/Volumes/naplater/naplater.app/Contents/MacOS/naplater", ["15m"])
+  check("a command works meanwhile", answer.hasPrefix("Awake") && kinds() == both, answer)
   move.map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
   check(
     "the one in Applications runs", waitFor(30) { place().hasPrefix("/Applications/") } != nil,
@@ -201,9 +206,12 @@ if out.lastPathComponent == "lock" {
   print("     \(run("/usr/sbin/sysadminctl", ["-screenLock", "status"]))")
   run("/usr/bin/pmset", ["displaysleepnow"])
   let isLocked = waitFor(5) {
-    (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool
-      == true
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    return session?["CGSSessionScreenIsLocked"] as? Bool == true
   }
+  let time = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenLockedTime"]
+  print(
+    "     the password counts from \(time ?? "-"), now it is \(Int(Date().timeIntervalSince1970))")
   print("     locked: \(isLocked.map { "\(Int($0)) ms" } ?? "no")")
   exit(0)
 }
@@ -417,6 +425,12 @@ let opened = ask(["15m"])
 check("a command opens the application", opened.status == 0 && kinds() == both, "\(opened)")
 let wrong = ask(["2hh"])
 check("a mistake is wrong usage", wrong.status == 2)
+_ = ask(["2h"])
+let silent = run("/bin/sh", ["-c", "/usr/local/bin/naplater < /dev/null"])
+check(
+  "without a terminal it is still a command", silent.contains("left") && kinds() == both, silent)
+let lid = ask(["on", "--lid"])
+check("a Mac without a lid says so", lid.status == 1 && lid.output.contains("no lid"), "\(lid)")
 
 // MARK: Shortcut and settings
 

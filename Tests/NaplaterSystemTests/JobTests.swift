@@ -14,7 +14,7 @@ struct JobTests {
     let job: SystemLidJob
     private(set) var failures = 0
 
-    init(program: String = "#!/bin/sh\nexec /bin/sleep 60\n") throws {
+    init(program: String = "#!/bin/sh\ntrap '' USR1\nwhile :; do /bin/sleep 1; done\n") throws {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       let script = folder.appending(path: "harmless")
       try program.write(to: script, atomically: true, encoding: .utf8)
@@ -38,6 +38,25 @@ struct JobTests {
       return process.terminationStatus == 0 ? String(decoding: output, as: UTF8.self) : nil
     }
 
+    /// The process, which stays the same as long as nobody replaces the guard.
+    func process() throws -> String? {
+      try printed()?.split(separator: "\n").first { $0.contains("\tpid = ") }.map(String.init)
+    }
+
+    /// A signal in the moment of its start ends it, and launchd starts it again.
+    func waitForProcess() async throws {
+      let start = ContinuousClock.now
+      while try process() == nil {
+        try #require(ContinuousClock.now - start < .seconds(60))
+        try await Task.sleep(for: .milliseconds(50))
+      }
+    }
+
+    func plan() throws -> LidPlan {
+      try JSONDecoder().decode(
+        LidPlan.self, from: Data(contentsOf: folder.appending(path: "\(label).json")))
+    }
+
     func clean() async throws {
       job.stop()
       await job.settle()
@@ -46,7 +65,6 @@ struct JobTests {
     }
   }
 
-  /// The limit is the word that tells the wishes apart.
   @Test func theLastWishWins() async throws {
     let bench = try Bench()
     bench.job.start(limit: 11, deadline: nil)
@@ -55,12 +73,31 @@ struct JobTests {
     try await Task.sleep(for: .milliseconds(5))
     bench.job.start(limit: 13, deadline: nil)
     await bench.job.settle()
-    #expect(try bench.printed()?.contains("\t\t13\n") == true)
+    #expect(try bench.plan().limit == 13)
+    try await bench.waitForProcess()
     #expect(bench.failures == 0)
     bench.job.start(limit: 14, deadline: nil)
     bench.job.stop()
     await bench.job.settle()
     #expect(try bench.printed() == nil)
+    #expect(bench.failures == 0)
+    try await bench.clean()
+  }
+
+  /// A closed Mac would sleep in the moment between two guards.
+  @Test func anotherPlanKeepsTheProcess() async throws {
+    let bench = try Bench()
+    bench.job.start(limit: 10, deadline: nil)
+    await bench.job.settle()
+    // The script needs a moment until it hears the signal.
+    try await Task.sleep(for: .milliseconds(500))
+    let process = try #require(try bench.process())
+    for limit in 11...15 {
+      bench.job.start(limit: limit, deadline: Double(limit))
+      await bench.job.settle()
+      #expect(try bench.plan().limit == limit)
+      #expect(try bench.process() == process)
+    }
     #expect(bench.failures == 0)
     try await bench.clean()
   }
@@ -75,7 +112,8 @@ struct JobTests {
     for limit in 12...16 {
       bench.job.start(limit: limit, deadline: nil)
       await bench.job.settle()
-      #expect(try bench.printed()?.contains("\t\t\(limit)\n") == true)
+      #expect(try bench.plan().limit == limit)
+      try await bench.waitForProcess()
     }
     #expect(bench.failures == 0)
     try await bench.clean()
