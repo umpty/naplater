@@ -35,6 +35,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   /// macOS does not tell when its list changes, so it is read again for as long as somebody looks at it.
   package func menuWillOpen(_ menu: NSMenu) {
     guard menu === self.menu else { return }
+    keeper.askAboutLock()
     following = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: Self.refreshInterval)

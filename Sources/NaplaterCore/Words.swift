@@ -39,8 +39,12 @@ package enum Words {
 
   /// What there is to say about the closed lid, which is nothing when all is well.
   package static func lid(_ lid: Lid) -> String? {
-    if lid.isWanted, !lid.isHeld { return "Not confirmed" }
-    return lid.note.map { "\($0.words), \(time($0.date))" }
+    if lid.isStarting { return "Starting" }
+    if lid.isWanted, !lid.isHeld { return "Not confirmed. Turn it off and on" }
+    if lid.isWanted, lid.isUnlocked { return "Will sleep: password is not asked immediately" }
+    return lid.note.map { note in
+      ([note.words] + [note.date.map(time)].compactMap(\.self)).joined(separator: ", ")
+    }
   }
 
   /// When something began: the time today, with the day before that.

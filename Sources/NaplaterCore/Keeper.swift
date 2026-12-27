@@ -70,6 +70,7 @@ package final class Keeper {
     self.around = around
     self.store = store
     around.changed = { [weak self] in self?.settle() }
+    lidJob.failed = { [weak self] in self?.lidFailed() }
   }
 
   package var timeLeft: TimeInterval? {
@@ -118,15 +119,39 @@ package final class Keeper {
   package func turnOnWithLid(_ length: Length? = nil) {
     guard hasLid else { return }
     lid.want()
+    defer { askAboutLock() }
     if let length { return turnOn(length) }
     if isOn { settle() } else { turnOn(store.current.onLength) }
   }
 
-  /// Before the program ends. A guard that a killed copy left behind goes the same way.
-  package func letGoOfLid() {
+  private func lidFailed() {
+    guard lid.isWanted else { return }
     lidJob.stop()
     guarded = nil
+    lid.fail()
+    settle()
+  }
+
+  /// Ends a guard that a killed copy left behind.
+  package func letGoOfLid() {
+    guarded = nil
     lid.drop()
+    lidJob.stop()
+  }
+
+  /// Before the program ends.
+  package func end() async {
+    letGoOfLid()
+    await lidJob.settle()
+  }
+
+  /// The setting can change at any time, and macOS does not tell.
+  package func askAboutLock() {
+    guard lid.isWanted else { return }
+    Task { [weak self, lidJob] in
+      let locksAtOnce = await lidJob.locksAtOnce()
+      self?.lid.know(locksAtOnce: locksAtOnce)
+    }
   }
 
   package func turnOffLid() {
@@ -168,15 +193,9 @@ package final class Keeper {
     {
       return
     }
-    do {
-      try lidJob.start(limit: limit, deadline: deadline)
-      guarded = (deadline, limit)
-      lid.lose()
-    } catch {
-      guarded = nil
-      lidJob.stop()
-      lid.fail(at: now.date)
-    }
+    guarded = (deadline, limit)
+    lid.restart()
+    lidJob.start(limit: limit, deadline: deadline)
   }
 
   /// What macOS is asked to prevent. In a closed Mac the display may turn off, and only the Mac stays awake.

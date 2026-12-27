@@ -29,11 +29,11 @@ Sleep in the Apple menu and an empty battery still put the Mac to sleep, and so 
 
 When you close the lid:
 
-- the Mac locks and the display turns off. When it is not locked after five seconds, it goes to sleep;
+- the display turns off, and with it the Mac locks. For that, System Settings, Lock Screen has to ask for the password immediately. When the Mac is not locked after five seconds, it goes to sleep, so nobody can open it and go on;
 - on battery it goes to sleep below the battery limit, and always below 10 percent;
 - it goes to sleep when macOS reports that it is seriously hot.
 
-What happened is in the menu when you open it again. A Mac that works at another display on a charger is left alone, as macOS does.
+What happened is in the menu when you open it again. At another display nothing is locked or turned off, also when the lid was closed before. On a charger the limits do not count there either, as macOS does it.
 
 It never outlasts naplater: when naplater quits, is killed, moved to the bin or replaced, the lid counts again, and a closed Mac goes to sleep. A process of its own sees to that, and macOS starts it again when somebody kills it. A restart clears everything.
 

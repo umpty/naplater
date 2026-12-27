@@ -8,7 +8,9 @@ import OSLog
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   private let clock = SystemClock()
   private let application: Application
+  private static let endLimit = Duration.seconds(3)
   private var statusItem: NSStatusItem?
+  private var hasEnded = false
   private var commands: ControlServer?
 
   override init() {
@@ -41,8 +43,23 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  func applicationWillTerminate(_ notification: Notification) {
-    application.keeper.letGoOfLid()
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    Task {
+      await application.keeper.end()
+      endNow(sender)
+    }
+    // The guard sees the end of this program by itself, so nobody has to wait for a launchd that is stuck.
+    Task {
+      try? await Task.sleep(for: Self.endLimit)
+      endNow(sender)
+    }
+    return .terminateLater
+  }
+
+  private func endNow(_ sender: NSApplication) {
+    guard !hasEnded else { return }
+    hasEnded = true
+    sender.reply(toApplicationShouldTerminate: true)
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool

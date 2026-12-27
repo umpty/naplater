@@ -46,7 +46,7 @@ struct LidJobTests {
         environment: ["CFFIXED_USER_HOME": folder.path(percentEncoded: false)],
         application: application.processIdentifier)
       self.job = job
-      try job.start(limit: 10, deadline: deadline)
+      job.start(limit: 10, deadline: deadline)
     }
 
     /// Processes of the guard that said that they hold the lid.

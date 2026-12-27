@@ -64,19 +64,9 @@ package final class SystemLid: LidMachine {
     return isDone
   }
 
-  /// There is no public call for it. When this one is gone the Mac stays unlocked, which is seen and ends everything.
-  package func lock() {
-    typealias Lock = @convention(c) () -> Int32
-    let path = "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"
-    guard let library = unsafe dlopen(path, RTLD_LAZY),
-      let address = unsafe dlsym(library, "SACLockScreenImmediate")
-    else { return Self.log.error("no call that locks") }
-    // SAFETY: the function takes nothing and returns a number, as every known version of it does.
-    let result = unsafe unsafeBitCast(address, to: Lock.self)()
-    Self.log.notice("lock: \(result, privacy: .public)")
-  }
-
   package func turnDisplayOff() {
+    // It turns off every display, so never with another one, whatever asked for it.
+    guard !Self.hasOutsideDisplay else { return }
     let process = Process()
     process.executableURL = URL(filePath: "/usr/bin/pmset")
     process.arguments = ["displaysleepnow"]
@@ -100,13 +90,12 @@ package final class SystemLid: LidMachine {
     guard unsafe CGGetOnlineDisplayList(UInt32(mostDisplays), &displays, &count) == .success else {
       return false
     }
-    // Without any display macOS makes one up, which has no maker and no size. Taken for a real one, a Mac in a bag would
-    // count as one on a desk.
+    // Without any display macOS makes one up, which has no maker. Taken for a real one, a Mac in a bag would count as
+    // one on a desk.
     return displays.prefix(Int(count)).contains { display in
       let maker = CGDisplayVendorNumber(display)
-      return CGDisplayIsBuiltin(display) == 0 && maker != 0
-        && maker != UInt32(kDisplayVendorIDUnknown)
-        && maker != .max && CGDisplayScreenSize(display).width > 0
+      return CGDisplayIsBuiltin(display) == 0
+        && ![0, UInt32(kDisplayVendorIDUnknown), .max].contains(maker)
     }
   }
 

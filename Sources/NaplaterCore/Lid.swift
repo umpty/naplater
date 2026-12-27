@@ -26,49 +26,69 @@ package struct LidFacts: Sendable, Equatable {
 
   package init() {}
 
-  /// Closed, and nobody works on it at another display. That is when it may lie in a bag.
-  package var isAlone: Bool { isClosed && !(hasOutsideDisplay && power?.isOnBattery == false) }
+  /// Closed and without another display. That is when it may lie in a bag, and nobody works on it.
+  package var isAlone: Bool { isClosed && !hasOutsideDisplay }
+
+  /// Closed, and not at a display on a charger, where macOS would keep it awake as well.
+  package var isAtRisk: Bool { isClosed && !(hasOutsideDisplay && power?.isOnBattery == false) }
 }
 
 package enum LidStep: Sendable, Equatable {
-  case open
-  /// Closed, with what has to be done once and the seconds until the next look.
-  case closed(locks: Bool, again: TimeInterval?)
+  /// Open, or closed at another display, with the seconds until the next look.
+  case open(again: TimeInterval?)
+  /// Closed, whether that is new, and the seconds until the next look.
+  case closed(isNew: Bool, again: TimeInterval?)
   case end(LidEnd)
 }
 
 /// Decides whether the Mac may stay awake with its lid closed.
 package struct LidRules: Sendable {
-  /// How long locking may take. A Mac that is not locked by then goes to sleep.
+  /// How long macOS may take to lock after the display turned off. A Mac that is not locked by then goes to sleep.
   package static let patience: TimeInterval = 5
+  /// How long another display has to be gone. One that is switched or plugged again comes back within that time.
+  private static let farewell: TimeInterval = 1.5
   /// In percent. With the lid closed no choice goes below it.
   package static let leastBattery = 10
 
   private let limit: Int
   private var closedAt: TimeInterval?
   private var wasLocked = false
+  /// Closed at another display, until that is really gone.
+  private var isAtDesk = false
+  private var leftDeskAt: TimeInterval?
 
   package init(limit: Int) { self.limit = max(limit, Self.leastBattery) }
 
   package mutating func decide(_ facts: LidFacts, at uptime: TimeInterval) -> LidStep {
-    guard facts.isAlone else {
+    if !facts.isAlone {
       closedAt = nil
       wasLocked = false
-      return .open
+      leftDeskAt = nil
+      isAtDesk = facts.isClosed
     }
+    guard facts.isAtRisk else { return .open(again: nil) }
     // A battery that cannot be read counts as an empty one.
     guard let power = facts.power, !power.isOnBattery || power.level >= limit else {
       return .end(.battery)
     }
     if facts.isHot { return .end(.heat) }
+    // Somebody works at the other display, so it must not lock.
+    guard facts.isAlone else { return .open(again: nil) }
+    if isAtDesk {
+      let left = leftDeskAt ?? uptime
+      leftDeskAt = left
+      let rest = left + Self.farewell - uptime
+      if rest > 0 { return .open(again: rest) }
+      isAtDesk = false
+    }
     let isNew = closedAt == nil
     let start = closedAt ?? uptime
     closedAt = start
     // Whoever unlocks it later knew the password.
     if facts.isLocked { wasLocked = true }
-    if wasLocked { return .closed(locks: false, again: nil) }
+    if wasLocked { return .closed(isNew: false, again: nil) }
     let left = start + Self.patience - uptime
-    return left <= 0 ? .end(.unlocked) : .closed(locks: isNew, again: left)
+    return left <= 0 ? .end(.unlocked) : .closed(isNew: isNew, again: left)
   }
 }
 
@@ -83,7 +103,7 @@ package enum LidNews: Sendable, Equatable, Codable {
   case ended(LidEnd)
 }
 
-/// The lid, the lock and the display of this Mac.
+/// The lid and the display of this Mac.
 @MainActor
 package protocol LidMachine: AnyObject {
   /// Called when anything in `facts` may have changed.
@@ -93,7 +113,7 @@ package protocol LidMachine: AnyObject {
   var facts: LidFacts { get }
   /// Lets the lid close without sleep, or not any more. Says whether macOS took it.
   func hold(_ isOn: Bool) -> Bool
-  func lock()
+  /// Turns it off now, which also locks the Mac when it is set to ask for the password at once.
   func turnDisplayOff()
   /// Sleeps now, whoever wants the Mac awake.
   func sleep()
@@ -154,13 +174,12 @@ package final class LidGuard {
     var next = left
     switch step {
     case .end(let reason): return end(reason)
-    case .open: tellAlone(false)
-    case .closed(let locks, let again):
+    case .open(let again):
+      tellAlone(false)
+      next = [left, again].compactMap(\.self).min()
+    case .closed(let isNew, let again):
       tellAlone(true)
-      if locks {
-        machine.lock()
-        machine.turnDisplayOff()
-      }
+      if isNew { machine.turnDisplayOff() }
       next = [left, again].compactMap(\.self).min()
     }
     guard machine.hold(true) else { return end(.refused) }
@@ -175,13 +194,13 @@ package final class LidGuard {
     hasEnded = true
     _ = machine.hold(false)
     tell(.ended(reason))
-    guard machine.facts.isAlone else {
+    guard machine.facts.isAtRisk else {
       clock.call(after: nil) {}
       return finish()
     }
     clock.call(after: Self.sleepDelay) { [self] in
       _ = machine.hold(false)
-      if machine.facts.isAlone { machine.sleep() }
+      if machine.facts.isAtRisk { machine.sleep() }
       finish()
     }
   }
@@ -198,22 +217,32 @@ package final class LidGuard {
 package protocol LidJob: AnyObject {
   /// A Mac without a lid has nothing to hold.
   var hasLid: Bool { get }
-  /// `deadline` as for `LidGuard`. Replaces a guard that runs.
-  func start(limit: Int, deadline: TimeInterval?) throws
+  /// Called when the guard that was wished last did not start.
+  var failed: () -> Void { get set }
+  /// `deadline` as for `LidGuard`. Replaces a guard that runs. Returns at once, and the last call counts.
+  func start(limit: Int, deadline: TimeInterval?)
   /// Calls `ended` when the process of the guard ends, which launchd may start again.
   func watch(_ process: Int32, ended: @escaping @MainActor () -> Void)
-  /// Returns after the guard let go.
   func stop()
+  /// Returns when what was asked for last is done.
+  func settle() async
+  /// Whether macOS locks as soon as the display turns off. Nothing when it does not say.
+  func locksAtOnce() async -> Bool?
 }
 
 /// The wish to stay awake with the lid closed, and what became of it.
 package struct Lid: Sendable, Equatable {
   package struct Note: Sendable, Equatable {
     package let words: String
-    package let date: Date
+    /// When it matters.
+    package let date: Date?
   }
 
   package fileprivate(set) var isWanted = false
+  /// The guard was asked for and did not say anything yet.
+  package fileprivate(set) var isStarting = false
+  /// macOS asks for the password later or never, so a closed Mac will sleep.
+  package fileprivate(set) var isUnlocked = false
   /// The guard said that macOS took it.
   package fileprivate(set) var isHeld = false
   package fileprivate(set) var isAlone = false
@@ -225,18 +254,26 @@ package struct Lid: Sendable, Equatable {
   package mutating func want() {
     self = Lid()
     isWanted = true
+    isStarting = true
+  }
+
+  /// A new guard replaces the one before.
+  package mutating func restart() {
+    lose()
+    isStarting = true
   }
 
   package mutating func drop() {
     isWanted = false
-    isHeld = false
-    isAlone = false
+    lose()
   }
 
   package mutating func hear(_ news: LidNews, at date: Date) {
     guard isWanted else { return }
     switch news {
-    case .held: isHeld = isWanted
+    case .held:
+      isHeld = true
+      isStarting = false
     case .alone(let isAlone): self.isAlone = isAlone
     case .slept: note = Note(words: "macOS went to sleep", date: date)
     case .ended(let reason):
@@ -245,15 +282,18 @@ package struct Lid: Sendable, Equatable {
     }
   }
 
+  package mutating func know(locksAtOnce: Bool?) { isUnlocked = locksAtOnce == false }
+
   /// The process that held it is gone, and with it the certainty.
   package mutating func lose() {
+    isStarting = false
     isHeld = false
     isAlone = false
   }
 
-  package mutating func fail(at date: Date) {
+  package mutating func fail() {
     drop()
-    note = Note(words: "Not possible", date: date)
+    note = Note(words: "Could not start. Try again", date: nil)
   }
 
   private static func words(_ reason: LidEnd) -> String? {
@@ -261,7 +301,7 @@ package struct Lid: Sendable, Equatable {
     case .battery: "Battery was low"
     case .heat: "Mac was too warm"
     case .unlocked: "Mac did not lock"
-    case .refused: "Not allowed by macOS"
+    case .refused: "Refused by macOS"
     case .gone, .time, .stopped: nil
     }
   }

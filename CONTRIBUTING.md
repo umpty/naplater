@@ -30,6 +30,12 @@ mkdir -p /tmp/views && NAPLATER_PICTURES=/tmp/views swift test
 
 The tests of the guard for the closed lid start real jobs of launchd and call the kernel. They change how the Mac sleeps, so they are skipped anywhere but on a worker of GitHub. A worker has no lid, so what the kernel makes of it is tried by hand on a MacBook.
 
+```sh
+NAPLATER_SOAK=1800 swift test --filter SoakTests
+```
+
+runs the menu, the settings and the real list of macOS for half an hour without showing them, and fails when the memory grows.
+
 `live/run.sh` installs the disk image and uses it with a real mouse. It takes over the screen and changes the clock, so it only runs on a worker of GitHub, in `live.yml`. Its pictures are an artifact of the run.
 
 ## Deviations

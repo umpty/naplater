@@ -205,7 +205,7 @@ struct KeeperTests {
     #expect(lidJob.running?.limit == 10)
     #expect(lidJob.running?.deadline == clock.now.uptime + 605)
     #expect(assertions.kinds.count == 2)
-    #expect(Words.lid(keeper.lid) == "Not confirmed")
+    #expect(Words.lid(keeper.lid) == "Starting")
     keeper.hear(.held(5))
     #expect(keeper.lid.isHeld && Words.lid(keeper.lid) == nil)
     clock.pass(600)
@@ -257,7 +257,7 @@ struct KeeperTests {
 
   @Test(arguments: [
     (LidEnd.battery, "Battery was low"), (.heat, "Mac was too warm"),
-    (.unlocked, "Mac did not lock"), (.refused, "Not allowed by macOS"),
+    (.unlocked, "Mac did not lock"), (.refused, "Refused by macOS"),
   ])
   func whatTheGuardEndsIsOverAndSaid(reason: LidEnd, words: String) {
     let keeper = keeper()
@@ -286,20 +286,64 @@ struct KeeperTests {
     keeper.hear(.held(5))
     lidJob.die()
     #expect(!keeper.lid.isHeld)
+    #expect(Words.lid(keeper.lid) == "Not confirmed. Turn it off and on")
     keeper.hear(.held(6))
     #expect(keeper.lid.isHeld)
   }
 
-  @Test func saysWhenThereIsNoGuard() {
+  @Test func saysWhenTheGuardDoesNotStart() {
     let keeper = keeper()
-    lidJob.refuses = true
     keeper.turnOnWithLid()
-    #expect(!keeper.lid.isWanted)
+    lidJob.failed()
+    #expect(!keeper.lid.isWanted && lidJob.running == nil)
     #expect(keeper.state == .awake(.never, nil))
-    #expect(Words.lid(keeper.lid)?.hasPrefix("Not possible") == true)
+    #expect(Words.lid(keeper.lid) == "Could not start. Try again")
+    keeper.turnOnWithLid()
+    #expect(Words.lid(keeper.lid) == "Starting" && lidJob.running != nil)
+    keeper.turnOffLid()
+    lidJob.failed()
+    #expect(Words.lid(keeper.lid) == nil)
     lidJob.hasLid = false
-    lidJob.refuses = false
     keeper.turnOnWithLid()
     #expect(lidJob.running == nil)
+  }
+
+  /// A menu, a timer or a notice of macOS can come while the guard starts.
+  @Test func startsOneGuardWhateverHappensMeanwhile() {
+    let keeper = keeper()
+    lidJob.during = { [weak keeper] in
+      keeper?.settle()
+      keeper?.settle()
+    }
+    keeper.turnOnWithLid()
+    #expect(lidJob.starts == 1 && lidJob.running != nil)
+    #expect(keeper.lid.isWanted && keeper.lid.note == nil)
+  }
+
+  @Test func endsWithoutTheLid() async {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    await keeper.end()
+    #expect(lidJob.running == nil && !keeper.lid.isWanted)
+  }
+
+  @Test func saysBeforeTheLidClosesThatTheMacWillSleep() async throws {
+    let keeper = keeper()
+    lidJob.locks = false
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5))
+    let start = ContinuousClock.now
+    while !keeper.lid.isUnlocked {
+      try #require(ContinuousClock.now - start < .seconds(60))
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(Words.lid(keeper.lid) == "Will sleep: password is not asked immediately")
+    lidJob.locks = true
+    keeper.askAboutLock()
+    while keeper.lid.isUnlocked {
+      try #require(ContinuousClock.now - start < .seconds(60))
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(Words.lid(keeper.lid) == nil)
   }
 }

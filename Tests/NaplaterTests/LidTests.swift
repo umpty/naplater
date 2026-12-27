@@ -28,20 +28,20 @@ struct LidTests {
     return (lid, log)
   }
 
-  @Test func closingLocksAndTurnsTheDisplayOffOnce() {
+  @Test func closingTurnsTheDisplayOffOnce() {
     let (lid, log) = start()
     #expect(machine.isHeld && log.news == [.held(getpid())])
     machine.change { $0.isClosed = true }
     machine.change { $0.power?.level = 79 }
     clock.pass(3600)
-    #expect(machine.done == ["hold", "lock", "display off"])
+    #expect(machine.done == ["hold", "display off"])
     machine.change {
       $0.isClosed = false
       $0.isLocked = false
     }
     #expect(log.news == [.held(getpid()), .alone(true), .alone(false)])
     machine.change { $0.isClosed = true }
-    #expect(machine.done.count == 5 && machine.isHeld)
+    #expect(machine.done.count == 3 && machine.isHeld)
     withExtendedLifetime(lid) {}
   }
 
@@ -103,7 +103,7 @@ struct LidTests {
     #expect(machine.isHeld)
     machine.change { $0.isClosed = true }
     #expect(!machine.isHeld && log.ended == .heat)
-    #expect(!machine.done.contains("lock"))
+    #expect(!machine.done.contains("display off"))
     withExtendedLifetime(lid) {}
   }
 
@@ -116,7 +116,44 @@ struct LidTests {
     #expect(machine.done == ["hold"])
     machine.change { $0.isHot = false }
     machine.change { $0.hasOutsideDisplay = false }
-    #expect(machine.done == ["hold", "lock", "display off"])
+    clock.pass(2)
+    #expect(machine.done == ["hold", "display off"])
+    withExtendedLifetime(lid) {}
+  }
+
+  /// The lid was closed before, and somebody works at a display. On a charger and on battery.
+  @Test(arguments: [false, true])
+  func turnedOnAtAnotherDisplayNothingGoesOff(isOnBattery: Bool) {
+    machine.facts.power = Power(isOnBattery: isOnBattery, level: 80)
+    machine.facts.hasOutsideDisplay = true
+    machine.facts.isClosed = true
+    let (lid, log) = start()
+    machine.change { $0.power?.level = 79 }
+    clock.pass(3600)
+    #expect(machine.done == ["hold"])
+    #expect(log.news == [.held(getpid())])
+    // Switched to another input, and back again.
+    machine.change { $0.hasOutsideDisplay = false }
+    clock.pass(1)
+    machine.change { $0.hasOutsideDisplay = true }
+    clock.pass(60)
+    #expect(machine.done == ["hold"])
+    #expect(log.news == [.held(getpid())])
+    machine.change { $0.hasOutsideDisplay = false }
+    #expect(machine.done == ["hold"])
+    clock.pass(2)
+    #expect(machine.done == ["hold", "display off"])
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func onBatteryTheLimitsCountAtAnotherDisplayToo() {
+    machine.facts.hasOutsideDisplay = true
+    machine.facts.isClosed = true
+    let (lid, log) = start()
+    machine.change { $0.power?.level = 9 }
+    #expect(!machine.isHeld && log.ended == .battery)
+    clock.pass(5)
+    #expect(machine.done.last == "sleep")
     withExtendedLifetime(lid) {}
   }
 
@@ -194,9 +231,10 @@ struct LidTests {
     let (lid, _) = start()
     machine.change { $0.isClosed = true }
     machine.facts.hasOutsideDisplay = false
-    #expect(!machine.done.contains("lock"))
+    #expect(!machine.done.contains("display off"))
     clock.pass(2)
-    #expect(machine.done.contains("lock"))
+    clock.pass(2)
+    #expect(machine.done.contains("display off"))
     clock.pass(60)
     #expect(clock.plannedIn == nil)
     withExtendedLifetime(lid) {}

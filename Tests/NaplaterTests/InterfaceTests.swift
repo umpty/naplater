@@ -250,7 +250,7 @@ struct InterfaceTests {
     #expect(item.state == .off)
     try click("With Lid Closed")
     open()
-    #expect(item.state == .on && item.subtitle == "Not confirmed")
+    #expect(item.state == .on && item.subtitle == "Starting")
     application.keeper.hear(.held(5))
     application.menu.follow()
     #expect(item.state == .on && item.subtitle == nil)

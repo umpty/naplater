@@ -88,22 +88,26 @@ final class FakeSurroundings: Surroundings {
 
 @MainActor
 final class FakeLidJob: LidJob {
-  struct Refusal: Error {}
   var hasLid = true
-  var refuses = false
+  var locks: Bool? = true
+  var failed: () -> Void = {}
+  /// Happens while the guard starts, as whatever else goes on in the application then.
+  var during: () -> Void = {}
   /// The limit and the deadline of the guard that runs.
   private(set) var running: (limit: Int, deadline: TimeInterval?)?
   private(set) var starts = 0
   private var ended: @MainActor () -> Void = {}
 
-  func start(limit: Int, deadline: TimeInterval?) throws {
-    if refuses { throw Refusal() }
+  func start(limit: Int, deadline: TimeInterval?) {
     starts += 1
+    during()
     running = (limit, deadline)
   }
 
   func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) { self.ended = ended }
   func stop() { running = nil }
+  func settle() async {}
+  func locksAtOnce() async -> Bool? { locks }
   func die() { ended() }
 }
 
@@ -114,6 +118,7 @@ final class FakeLidMachine: LidMachine {
   var fellAsleep: () -> Void = {}
   var facts = LidFacts()
   var refuses = false
+  /// Asks for the password as soon as the display is off.
   var locks = true
   private(set) var isHeld = false
   private(set) var done: [String] = []
@@ -125,12 +130,10 @@ final class FakeLidMachine: LidMachine {
     return true
   }
 
-  func lock() {
-    done.append("lock")
+  func turnDisplayOff() {
+    done.append("display off")
     if locks { facts.isLocked = true }
   }
-
-  func turnDisplayOff() { done.append("display off") }
   func sleep() { done.append("sleep") }
 
   func change(_ change: (inout LidFacts) -> Void) {

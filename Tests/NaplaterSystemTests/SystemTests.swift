@@ -6,17 +6,20 @@ import Testing
 
 /// Keeps nothing, so that no test meets the preferences of the user.
 @MainActor
-private final class NoStorage: PreferencesStorage {
+final class NoStorage: PreferencesStorage {
   func object(forKey key: String) -> Any? { nil }
   func set(_ value: Any?, forKey key: String) {}
 }
 
 @MainActor
-private final class NoLid: LidJob {
+final class NoLid: LidJob {
   let hasLid = false
+  var failed: () -> Void = {}
   func start(limit: Int, deadline: TimeInterval?) {}
   func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) {}
   func stop() {}
+  func settle() async {}
+  func locksAtOnce() async -> Bool? { nil }
 }
 
 @MainActor
@@ -139,6 +142,17 @@ struct SystemTests {
     #expect(job.hasLid == text.contains("\"AppleClamshellState\""))
     #expect(lid.facts.isClosed == text.contains("\"AppleClamshellState\" = Yes"))
     #expect(lid.facts.power == SystemSurroundings().power)
+  }
+
+  @Test func readsWhenThePasswordIsAskedFor() async {
+    let start = "2026-12-27 18:48:23.787 sysadminctl[57374:1626986] "
+    #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is immediate") == true)
+    #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is 300 seconds") == false)
+    #expect(SystemLidJob.locksAtOnce(start + "screenLock is off") == false)
+    #expect(SystemLidJob.locksAtOnce(start + "Unknown state for screenLock (x)") == nil)
+    let job = SystemLidJob(
+      program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"), label: "none")
+    #expect(await job.locksAtOnce() != nil)
   }
 
   @Test func readsTheBattery() {
