@@ -17,41 +17,39 @@ let package = Package(
   name: "naplater",
   platforms: [.macOS(.v15)],
   products: [
-    .library(
-      name: "Naplater",
-      targets: ["Naplater"]
-    ),
     .executable(
       name: "naplater",
-      targets: ["NaplaterCLI"]
-    ),
-  ],
-  dependencies: [
-    .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
-    .package(url: "https://github.com/apple/swift-system", from: "1.9.1"),
+      targets: ["NaplaterApp"]
+    )
   ],
   targets: [
     .target(
-      name: "Naplater",
+      name: "NaplaterCore",
+      swiftSettings: settings
+    ),
+    .target(
+      name: "NaplaterInterface",
+      dependencies: ["NaplaterCore"],
+      swiftSettings: settings
+    ),
+    .target(
+      name: "NaplaterSystem",
+      dependencies: ["NaplaterCore", "NaplaterInterface"],
       swiftSettings: settings
     ),
     .executableTarget(
-      name: "NaplaterCLI",
-      dependencies: [
-        "Naplater",
-        .product(name: "ArgumentParser", package: "swift-argument-parser"),
-        .product(name: "SystemPackage", package: "swift-system"),
-      ],
+      name: "NaplaterApp",
+      dependencies: ["NaplaterCore", "NaplaterInterface", "NaplaterSystem"],
       swiftSettings: settings
     ),
     .testTarget(
       name: "NaplaterTests",
-      dependencies: ["Naplater"],
+      dependencies: ["NaplaterCore", "NaplaterInterface"],
       swiftSettings: settings
     ),
     .testTarget(
-      name: "NaplaterCLITests",
-      dependencies: ["NaplaterCLI"],
+      name: "NaplaterSystemTests",
+      dependencies: ["NaplaterCore", "NaplaterSystem", "NaplaterApp"],
       swiftSettings: settings
     ),
   ],

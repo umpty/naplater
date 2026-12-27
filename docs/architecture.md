@@ -2,42 +2,62 @@
 
 ## Context
 
-What the program talks to: users, files, services, devices.
+Naplater is a menu bar application. It talks to the power management of macOS through IOKit, which keeps a list of everything that prevents sleep, and to the clocks of the Mac. It opens no network connection. The live tests look for one.
 
 ## Components
 
 | Component | Responsible for | May depend on |
 |---|---|---|
-| | | |
+| `NaplaterCore` | Values and rules: what stays awake, for how long, the words for it, preferences. `Keeper` asks for assertions and reads back what became of them. No windows | Foundation |
+| `NaplaterInterface` | The menu, the face, and `Application`, which connects the parts | `NaplaterCore`, AppKit |
+| `NaplaterSystem` | The real assertions and clocks | `NaplaterCore`, `NaplaterInterface`, IOKit |
+| `NaplaterApp` | The symbol in the menu bar, and the start | All |
+
+The core reaches the system only through protocols, so every rule is tested with a list and a clock made for it.
 
 ## Concurrency
 
-The one model the program uses: which threads or tasks exist, what each owns, how they communicate.
+The main actor owns all state. Waiting is a task that sleeps until a moment, and only one is planned at a time. Nothing polls: the program runs when a planned moment comes, when somebody uses it, or when macOS tells that the clock was changed or the Mac woke up. While the menu is open, it follows the time.
 
 ## Data
 
-What is stored, where, in which format, and how the format is versioned.
+| What | Where | Format |
+|---|---|---|
+| Preferences | The defaults of `io.github.umpty.naplater` | One key for each preference. One that cannot be read falls back alone |
+
+Whether the Mac is kept awake is never stored. After a restart it is off.
 
 ## Flows
 
-The paths that matter most, step by step.
+**Turning it on.** The length becomes an end: a moment on the clock that nobody can change for a length, a moment on the wall for a time. `Keeper` asks macOS for one assertion for each kind of sleep, with the seconds that are left as its limit. Then it reads the list of macOS. Only when all of them are in it, the face opens its eyes. When one is missing, the menu says that macOS does not confirm it.
+
+**A change while it is on.** The new assertions are asked for first and the old ones are let go of after, so that there is no moment without.
+
+**The end.** The planned moment comes, the assertions are let go of, and the list is read again. macOS ends them at the same moment by itself, also when the program hangs. When the program is killed, macOS removes them at once.
+
+**The clock is changed, or the Mac wakes up.** The end is compared again with both clocks, and macOS gets a new limit when that differs by more than a second.
 
 ## Threats
 
 | Asset | Entry point | Trust boundary | Threat | Defence |
 |---|---|---|---|---|
-| | | | | |
+| The battery | The end of a session | The program may hang or be killed | The Mac stays awake for ever | The limit is part of the assertion, and an assertion ends with its program |
+| The trust in what is shown | The list of macOS | Every program can add to it | Entries that cannot be read, or none at all | Each entry is read on its own. No answer counts as not confirmed |
+| The application | Preferences on disk | Another program of the same user | Values that make it fail | Each value is checked on its own and falls back |
 
-Out of scope:
+Out of scope: a program that already runs as the same user, which can keep the Mac awake or put it to sleep by itself.
 
 ## Constraints
 
-Supported platforms and the reference machine that budgets are measured on.
+macOS 15, 26 and 27, on Apple silicon and Intel. The live tests run on Apple silicon.
 
 | Budget | Target | Measured by |
 |---|---|---|
-| | | |
+| From click to awake according to `pmset` | under 200 ms | `live/main.swift` |
+| Processor when idle for 60 s | under 0.05 s | `live/run.sh` |
+| Memory | under 40 MB | `live/run.sh` |
+| Disk image | under 2 MB | `make bundle` |
 
 ## Design tokens
 
-For a project with a screen: the file that defines them.
+The menu is one of the system, so its sizes and colours are too. `Sources/NaplaterInterface/Face.swift` has the sizes of the face.
