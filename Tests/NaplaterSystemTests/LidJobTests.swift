@@ -125,7 +125,7 @@ extension RealMac {
       func look() { kill(holder, SIGUSR1) }
 
       func closeLid() async throws {
-        try set("locked")
+        try set("locked", "0")
         try set("closed")
         look()
         try await LidJobTests.wait("the guard sees the closed lid") { keeper.lid.isAlone }
@@ -283,6 +283,18 @@ extension RealMac {
 
     @Test func aMacThatDoesNotLockSleeps() async throws {
       try await withBench { bench in
+        try bench.set("closed")
+        bench.look()
+        try await letGoAndSleep(bench)
+        #expect(bench.end == .unlocked)
+      }
+    }
+
+    /// The display is off and macOS says that the Mac is locked, but nobody would be asked for a password.
+    @Test(arguments: ["300", "2147483647"])
+    func aMacThatLocksLaterSleeps(seconds: String) async throws {
+      try await withBench { bench in
+        try bench.set("locked", seconds)
         try bench.set("closed")
         bench.look()
         try await letGoAndSleep(bench)

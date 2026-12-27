@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int stage(const char *name, int flags) {
@@ -94,10 +95,23 @@ static CFDictionaryRef describe(CFTypeRef blob, CFTypeRef source) {
 }
 
 static CFDictionaryRef session(void) {
-  const void *key = CFSTR("CGSSessionScreenIsLocked");
-  const void *value = is_there("locked") ? kCFBooleanTrue : kCFBooleanFalse;
-  return CFDictionaryCreate(
-      NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  // The file says in how many seconds the password counts.
+  char digits[16] = "";
+  int file = stage("locked", O_RDONLY);
+  if (file < 0) return CFDictionaryCreate(NULL, NULL, NULL, 0, NULL, NULL);
+  ssize_t length = read(file, digits, sizeof digits - 1);
+  digits[length > 0 ? length : 0] = 0;
+  close(file);
+  static time_t start;
+  if (!start) start = time(NULL);
+  long long moment = (long long)start + atoll(digits);
+  CFNumberRef number = CFNumberCreate(NULL, kCFNumberLongLongType, &moment);
+  const void *keys[] = {CFSTR("CGSSessionScreenIsLocked"), CFSTR("CGSSessionScreenLockedTime")};
+  const void *values[] = {kCFBooleanTrue, number};
+  CFDictionaryRef answer = CFDictionaryCreate(
+      NULL, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFRelease(number);
+  return answer;
 }
 
 static CGError displays(uint32_t most, CGDirectDisplayID *list, uint32_t *count) {

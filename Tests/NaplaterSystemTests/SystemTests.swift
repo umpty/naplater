@@ -183,6 +183,21 @@ extension RealMac {
       #expect(try FileManager.default.contentsOfDirectory(atPath: place.path) == ["naplater.app"])
     }
 
+    /// As a virtual Mac with macOS 27.3 answered, with the password off and at once.
+    @Test func believesALockOnlyWhenThePasswordCounts() {
+      let now = Date(timeIntervalSince1970: 1_798_408_876)
+      func isLocked(_ time: Int?) -> Bool {
+        var session: [String: Any] = ["CGSSessionScreenIsLocked": 1]
+        session["CGSSessionScreenLockedTime"] = time
+        return SystemLid.isLocked(session, at: now)
+      }
+      #expect(isLocked(1_798_408_876) && isLocked(1_798_400_000))
+      #expect(!isLocked(3_945_892_511))
+      #expect(!isLocked(1_798_408_876 + 300))
+      #expect(!isLocked(nil))
+      #expect(!SystemLid.isLocked([:], at: now))
+    }
+
     @Test func readsWhenThePasswordIsAskedFor() async {
       let start = "2026-12-27 18:48:23.787 sysadminctl[57374:1626986] "
       #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is immediate") == true)

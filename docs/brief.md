@@ -69,7 +69,7 @@ There are two ways to keep a Mac awake with its lid closed.
 
 The second one is used. Its worst fault is a Mac that sleeps too early, and that of the first one a Mac that is awake in a bag. Read in the source of the kernel (`IOPMrootDomain.cpp`): it does not depend on the battery or on a display, and it is not undone when the program that set it ends. So a guard in a process of its own sets it, and is the only one that does.
 
-macOS has no public call that locks the screen. It locks by itself when the display turns off and the password is asked for immediately, so the guard turns the display off and then looks whether the Mac is locked. If it is not, the Mac sleeps.
+macOS has no public call that locks the screen. It locks by itself when the display turns off and the password is asked for immediately, so the guard turns the display off and then looks whether the Mac is locked. If it is not, the Mac sleeps. macOS says "locked" as soon as the display is off, also when it never asks for the password, so only the time from which it asks counts. Tried in a virtual Mac with the password off and at once.
 
 macOS does not say whether it took the request before the lid is closed. At that moment it says whether it will sleep. When it does although it was asked not to, the menu says so afterwards.
 

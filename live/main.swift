@@ -206,9 +206,12 @@ if out.lastPathComponent == "lock" {
   print("     \(run("/usr/sbin/sysadminctl", ["-screenLock", "status"]))")
   run("/usr/bin/pmset", ["displaysleepnow"])
   let isLocked = waitFor(5) {
-    (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool
-      == true
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    return session?["CGSSessionScreenIsLocked"] as? Bool == true
   }
+  let time = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenLockedTime"]
+  print(
+    "     the password counts from \(time ?? "-"), now it is \(Int(Date().timeIntervalSince1970))")
   print("     locked: \(isLocked.map { "\(Int($0)) ms" } ?? "no")")
   exit(0)
 }

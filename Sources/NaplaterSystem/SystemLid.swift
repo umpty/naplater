@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+package import Foundation
 import IOKit
 import IOKit.graphics
 import IOKit.pwr_mgt
@@ -80,8 +81,16 @@ package final class SystemLid: LidMachine {
   }
 
   private static var isLocked: Bool {
-    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-    return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    isLocked(CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:], at: Date())
+  }
+
+  /// macOS calls a Mac locked as soon as its display is off, also when it will not ask for the password. The time beside
+  /// it is when the password counts, which lies far ahead when that is never.
+  package static func isLocked(_ session: [String: Any], at now: Date) -> Bool {
+    guard (session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true,
+      let start = (session["CGSSessionScreenLockedTime"] as? NSNumber)?.doubleValue
+    else { return false }
+    return start <= now.timeIntervalSince1970 + 1
   }
 
   private static var hasOutsideDisplay: Bool {
