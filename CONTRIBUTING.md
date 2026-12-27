@@ -28,7 +28,7 @@ mkdir -p /tmp/views && NAPLATER_PICTURES=/tmp/views swift test
 
 `make check` keeps the Mac awake for a few seconds, to compare with `pmset`. It shows nothing on the screen and changes no setting.
 
-The tests of the guard for the closed lid start real jobs of launchd and call the kernel. They change how the Mac sleeps, so they are skipped anywhere but on a worker of GitHub. A worker has no lid, so what the kernel makes of it is tried by hand on a MacBook.
+The tests of the guard for the closed lid start real jobs of launchd and call the kernel. `Tests/recorder` stands between the guard and the kernel, writes down what is sent, and gives the Mac a lid that files close. They change how the Mac sleeps, so they are skipped anywhere but on a worker of GitHub. A worker has no lid, so what the kernel makes of it is tried by hand on a MacBook.
 
 ```sh
 NAPLATER_SOAK=1800 swift test --filter SoakTests

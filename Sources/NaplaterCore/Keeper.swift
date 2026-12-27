@@ -171,9 +171,13 @@ package final class Keeper {
     guard lid.isWanted else { return }
     lid.hear(news, at: clock.now.date)
     switch news {
-    case .held(let process) where lid.isHeld:
-      lidJob.watch(process) { [weak self] in self?.lid.lose() }
-    case .ended: turnOff()
+    case .held(let process, let plan) where lid.isHeld:
+      lidJob.confirm(process, plan: plan) { [weak self] in self?.lid.lose() }
+    case .ended:
+      // It still puts a closed Mac to sleep, and stopping it now would prevent that.
+      guarded = nil
+      lidJob.leave()
+      turnOff()
     case .held, .alone, .slept: settle()
     }
   }
@@ -194,7 +198,7 @@ package final class Keeper {
       return
     }
     guarded = (deadline, limit)
-    lid.restart()
+    lid.plan()
     lidJob.start(limit: limit, deadline: deadline)
   }
 

@@ -11,6 +11,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   private static let endLimit = Duration.seconds(3)
   private var statusItem: NSStatusItem?
   private var hasEnded = false
+  private var question: QuestionWindow?
   private var commands: ControlServer?
 
   override init() {
@@ -50,17 +51,22 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     let images = await DiskImages.mounted()
     switch Installation(bundle: bundle.path(percentEncoded: false), images: images) {
     case .eject(let places): await DiskImages.eject(places)
-    case .move: await offerToMove(bundle)
+    case .move: offerToMove(bundle)
     }
   }
 
-  private func offerToMove(_ bundle: URL) async {
-    let question = NSAlert()
-    question.messageText = "Move naplater to Applications?"
-    question.addButton(withTitle: "Move")
-    question.addButton(withTitle: "Not Now")
-    NSApp.activate()
-    guard question.runModal() == .alertFirstButtonReturn else { return }
+  /// A question that waits in a window of its own. An alert would hold up the menu and every command.
+  private func offerToMove(_ bundle: URL) {
+    let window = QuestionWindow(
+      "Move naplater to Applications?", yes: "Move", no: "Not Now"
+    ) { [weak self] in
+      Task { await self?.move(bundle) }
+    }
+    question = window
+    window.present()
+  }
+
+  private func move(_ bundle: URL) async {
     do {
       let place = try await DiskImages.install(bundle, in: .applicationDirectory)
       let configuration = NSWorkspace.OpenConfiguration()
@@ -68,10 +74,9 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
       // The new copy ends this one, and then ejects the image.
       try await NSWorkspace.shared.openApplication(at: place, configuration: configuration)
     } catch {
-      let answer = NSAlert()
-      answer.messageText = "Could not move naplater"
-      answer.informativeText = "Drag it to Applications."
-      answer.runModal()
+      let window = QuestionWindow("Could not move. Drag naplater to Applications", yes: "OK") {}
+      question = window
+      window.present()
     }
   }
 

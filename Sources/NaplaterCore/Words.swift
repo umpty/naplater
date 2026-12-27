@@ -41,7 +41,10 @@ package enum Words {
   package static func lid(_ lid: Lid) -> String? {
     if lid.isStarting { return "Starting" }
     if lid.isWanted, !lid.isHeld { return "Not confirmed. Turn it off and on" }
-    if lid.isWanted, lid.isUnlocked { return "Will sleep: password is not asked immediately" }
+    if lid.isWanted, lid.lock == .later {
+      return "Will sleep: password is not asked immediately"
+    }
+    if lid.isWanted, lid.lock == .unknown { return "Will sleep unless the Mac locks at once" }
     return lid.note.map { note in
       ([note.words] + [note.date.map(time)].compactMap(\.self)).joined(separator: ", ")
     }

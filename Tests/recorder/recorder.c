@@ -1,0 +1,121 @@
+// Stands between the guard and macOS in the tests. What the guard sends to the kernel about the lid is written down and
+// passed on. A request to sleep is only written down. The Mac has a lid, a battery and a lock as files say.
+#include <CoreGraphics/CoreGraphics.h>
+#include <IOKit/IOKitLib.h>
+#include <IOKit/ps/IOPSKeys.h>
+#include <IOKit/ps/IOPowerSources.h>
+#include <IOKit/pwr_mgt/IOPMLib.h>
+#include <IOKit/pwr_mgt/IOPMLibDefs.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int stage(const char *name, int flags) {
+  const char *folder = getenv("NAPLATER_STAGE");
+  char path[512];
+  if (!folder || snprintf(path, sizeof path, "%s/%s", folder, name) >= (int)sizeof path) return -1;
+  return open(path, flags | O_CLOEXEC, 0600);
+}
+
+static int is_there(const char *name) {
+  int file = stage(name, O_RDONLY);
+  if (file < 0) return 0;
+  close(file);
+  return 1;
+}
+
+static void note(const char *word) {
+  int file = stage("record", O_WRONLY | O_CREAT | O_APPEND);
+  if (file < 0) return;
+  char line[64];
+  int length = snprintf(line, sizeof line, "%d %s\n", getpid(), word);
+  if (write(file, line, (size_t)length) != length) abort();
+  close(file);
+}
+
+static kern_return_t call(
+    mach_port_t connection, uint32_t selector, const uint64_t *input, uint32_t inputs,
+    uint64_t *output, uint32_t *outputs) {
+  kern_return_t result =
+      IOConnectCallScalarMethod(connection, selector, input, inputs, output, outputs);
+  if (selector == kPMSetClamshellSleepState && inputs == 1) {
+    note(result != kIOReturnSuccess ? "refused" : input[0] ? "hold" : "let go");
+  }
+  return result;
+}
+
+static IOReturn sleep_now(io_connect_t connection) {
+  (void)connection;
+  note("sleep");
+  return kIOReturnSuccess;
+}
+
+static CFTypeRef property(
+    io_registry_entry_t entry, CFStringRef key, CFAllocatorRef allocator, IOOptionBits options) {
+  if (CFEqual(key, CFSTR("AppleClamshellState"))) {
+    return CFRetain(is_there("closed") ? kCFBooleanTrue : kCFBooleanFalse);
+  }
+  return IORegistryEntryCreateCFProperty(entry, key, allocator, options);
+}
+
+static CFArrayRef sources(CFTypeRef blob) {
+  (void)blob;
+  const void *battery = CFSTR("battery");
+  return CFArrayCreate(NULL, &battery, 1, &kCFTypeArrayCallBacks);
+}
+
+static CFDictionaryRef describe(CFTypeRef blob, CFTypeRef source) {
+  (void)blob;
+  (void)source;
+  static CFDictionaryRef description;
+  char digits[8] = "80";
+  int file = stage("battery", O_RDONLY);
+  if (file >= 0) {
+    ssize_t length = read(file, digits, sizeof digits - 1);
+    digits[length > 0 ? length : 0] = 0;
+    close(file);
+  }
+  int level = atoi(digits), most = 100;
+  CFNumberRef now = CFNumberCreate(NULL, kCFNumberIntType, &level);
+  CFNumberRef full = CFNumberCreate(NULL, kCFNumberIntType, &most);
+  const void *keys[] = {
+      CFSTR(kIOPSTypeKey), CFSTR(kIOPSIsPresentKey), CFSTR(kIOPSPowerSourceStateKey),
+      CFSTR(kIOPSCurrentCapacityKey), CFSTR(kIOPSMaxCapacityKey)};
+  const void *values[] = {
+      CFSTR(kIOPSInternalBatteryType), kCFBooleanTrue, CFSTR(kIOPSBatteryPowerValue), now, full};
+  if (description) CFRelease(description);
+  description = CFDictionaryCreate(
+      NULL, keys, values, 5, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFRelease(now);
+  CFRelease(full);
+  return description;
+}
+
+static CFDictionaryRef session(void) {
+  const void *key = CFSTR("CGSSessionScreenIsLocked");
+  const void *value = is_there("locked") ? kCFBooleanTrue : kCFBooleanFalse;
+  return CFDictionaryCreate(
+      NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+}
+
+static CGError displays(uint32_t most, CGDirectDisplayID *list, uint32_t *count) {
+  (void)most;
+  (void)list;
+  *count = 0;
+  return kCGErrorSuccess;
+}
+
+#define REPLACE(name, original)                                               \
+  __attribute__((used, section("__DATA,__interpose"))) static const struct { \
+    const void *with, *what;                                                  \
+  } name##_entry = {(const void *)name, (const void *)original}
+
+REPLACE(call, IOConnectCallScalarMethod);
+REPLACE(sleep_now, IOPMSleepSystem);
+REPLACE(property, IORegistryEntryCreateCFProperty);
+REPLACE(sources, IOPSCopyPowerSourcesList);
+REPLACE(describe, IOPSGetPowerSourceDescription);
+REPLACE(session, CGSessionCopyCurrentDictionary);
+REPLACE(displays, CGGetOnlineDisplayList);

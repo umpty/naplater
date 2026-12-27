@@ -20,10 +20,14 @@ struct LidTests {
     }
   }
 
+  private func plan(_ number: Int, limit: Int = 10, deadline: TimeInterval? = nil) -> LidPlan {
+    LidPlan(number: number, application: 1, limit: limit, deadline: deadline)
+  }
+
   private func start(limit: Int = 0, deadline: TimeInterval? = nil) -> (LidGuard, Log) {
     let log = Log()
     let lid = LidGuard(
-      limit: limit, deadline: deadline, machine: machine, clock: clock,
+      plan(1, limit: limit, deadline: deadline), machine: machine, clock: clock,
       tell: { log.news.append($0) },
       finish: {
         log.isFinished = true
@@ -35,7 +39,7 @@ struct LidTests {
 
   @Test func closingTurnsTheDisplayOffOnce() {
     let (lid, log) = start()
-    #expect(machine.isHeld && log.news == [.held(getpid())])
+    #expect(machine.isHeld && log.news == [.held(getpid(), plan: 1)])
     machine.change { $0.isClosed = true }
     machine.change { $0.power?.level = 79 }
     clock.pass(3600)
@@ -44,7 +48,7 @@ struct LidTests {
       $0.isClosed = false
       $0.isLocked = false
     }
-    #expect(log.news == [.held(getpid()), .alone(true), .alone(false)])
+    #expect(log.news == [.held(getpid(), plan: 1), .alone(true), .alone(false)])
     machine.change { $0.isClosed = true }
     #expect(machine.done.count == 3 && machine.isHeld)
     withExtendedLifetime(lid) {}
@@ -136,14 +140,14 @@ struct LidTests {
     machine.change { $0.power?.level = 79 }
     clock.pass(3600)
     #expect(machine.done == ["hold"])
-    #expect(log.news == [.held(getpid())])
+    #expect(log.news == [.held(getpid(), plan: 1)])
     // Switched to another input, and back again.
     machine.change { $0.hasOutsideDisplay = false }
     clock.pass(1)
     machine.change { $0.hasOutsideDisplay = true }
     clock.pass(60)
     #expect(machine.done == ["hold"])
-    #expect(log.news == [.held(getpid())])
+    #expect(log.news == [.held(getpid(), plan: 1)])
     machine.change { $0.hasOutsideDisplay = false }
     #expect(machine.done == ["hold"])
     clock.pass(2)
@@ -231,7 +235,7 @@ struct LidTests {
     machine.facts.isClosed = true
     var isFinished = false
     let lid = LidGuard(
-      limit: 10, deadline: nil, machine: machine, clock: clock, tell: { _ in },
+      plan(1), machine: machine, clock: clock, tell: { _ in },
       finish: { isFinished = $0 })
     lid.end(.gone)
     lid.start()
@@ -251,8 +255,50 @@ struct LidTests {
     clock.pass(2)
     clock.pass(2)
     #expect(machine.done.contains("display off"))
-    clock.pass(60)
-    #expect(clock.plannedIn == nil)
     withExtendedLifetime(lid) {}
+  }
+
+  @Test func followsAnotherPlanWithoutLettingGo() {
+    let (lid, log) = start(deadline: clock.now.uptime + 60)
+    machine.change { $0.isClosed = true }
+    lid.follow(plan(2, limit: 30, deadline: clock.now.uptime + 900))
+    #expect(log.news.last == .held(getpid(), plan: 2))
+    clock.pass(60)
+    #expect(machine.isHeld && machine.done == ["hold", "display off"])
+    machine.change { $0.power?.level = 29 }
+    #expect(!machine.isHeld && log.ended == .battery)
+  }
+
+  @Test func aPlanThatIsOverEndsIt() {
+    let (lid, log) = start()
+    lid.follow(plan(2, deadline: clock.now.uptime - 1))
+    #expect(!machine.isHeld && log.ended == .time)
+    lid.follow(plan(3))
+    #expect(!machine.isHeld && log.ended == .time)
+  }
+
+  @Test func turnsTheDisplayOffWhenItWasLockedBefore() {
+    machine.facts.isLocked = true
+    let (lid, _) = start()
+    machine.change { $0.isClosed = true }
+    clock.pass(120)
+    #expect(machine.done == ["hold", "display off"])
+    withExtendedLifetime(lid) {}
+  }
+
+  /// Another program turned the one switch of the kernel.
+  @Test func holdsAgainWithinAMinute() {
+    let (lid, _) = start()
+    _ = machine.hold(false)
+    clock.pass(60)
+    #expect(machine.isHeld)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func readsOnlyPlansThatMakeSense() {
+    #expect(plan(1).isValid)
+    #expect(!plan(1, limit: 101).isValid && !plan(1, limit: -1).isValid)
+    #expect(!plan(1, deadline: .infinity).isValid && !plan(1, deadline: .nan).isValid)
+    #expect(!LidPlan(number: 1, application: 0, limit: 10, deadline: nil).isValid)
   }
 }

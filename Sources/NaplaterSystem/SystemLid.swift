@@ -43,7 +43,8 @@ package final class SystemLid: LidMachine {
     var facts = LidFacts()
     facts.isClosed = RootDomain.isLidClosed ?? false
     facts.hasOutsideDisplay = Self.hasOutsideDisplay
-    facts.power = around.power
+    // Read now, because what was told last may be old by the time it matters.
+    facts.power = SystemSurroundings.readPower()
     facts.isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
     facts.isLocked = Self.isLocked
     return facts

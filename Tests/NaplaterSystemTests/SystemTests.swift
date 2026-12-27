@@ -16,7 +16,8 @@ final class NoLid: LidJob {
   let hasLid = false
   var failed: () -> Void = {}
   func start(limit: Int, deadline: TimeInterval?) {}
-  func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) {}
+  func confirm(_ process: Int32, plan: Int, ended: @escaping @MainActor () -> Void) {}
+  func leave() {}
   func stop() {}
   func settle() async {}
   func locksAtOnce() async -> Bool? { nil }
@@ -300,7 +301,7 @@ struct SystemTests {
     #expect(wrong.status == 2)
     #expect(wrong.output.contains("USAGE"))
     // Without the words of launchd it must not touch the lid.
-    for words in [[], ["1"], ["0", "10", "-"], ["1", "101", "-"], ["1", "10", "nan"]] {
+    for words in [[], ["1"], ["plan.json"], ["/tmp/plan"], ["/tmp/a.json", "x"]] {
       #expect(try run(["lid-guard"] + words).status == 2)
     }
   }

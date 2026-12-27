@@ -34,7 +34,7 @@ package final class SystemSurroundings: Surroundings {
     changed()
   }
 
-  private static func readPower() -> Power? {
+  package static func readPower() -> Power? {
     // SAFETY: both calls hand over a reference, which is taken here.
     guard let blob = unsafe IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
       let sources = unsafe IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef]

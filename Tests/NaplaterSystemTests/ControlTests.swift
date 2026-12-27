@@ -8,7 +8,7 @@ import Testing
 @Suite(.serialized)
 struct ControlTests {
   private static let report = """
-    {"process":1,"scope":"mac","withLid":false,"state":"off"}
+    {"process":1,"scope":"mac","withLid":false,"isLidSettled":true,"state":"off"}
     """
 
   private final class Home {
@@ -57,6 +57,40 @@ struct ControlTests {
     #expect(json.output.contains("\"isRunning\":false"))
   }
 
+  /// As in a script, in cron, or through ssh. A second application would end the first.
+  @Test func withoutATerminalItIsStillACommand() async throws {
+    let home = Home()
+    var asked: [Request.Wish] = []
+    let off = try reply()
+    let server = try ControlServer(home.socket) {
+      asked.append($0.wish)
+      return off
+    }
+    let answer = try await run([], home)
+    #expect(answer.status == 0 && answer.output.hasPrefix("Off"))
+    #expect(asked == [.report])
+    withExtendedLifetime(server) {}
+  }
+
+  @Test func neverPromisesALidThatWillSleep() async throws {
+    let home = Home()
+    let words = "Will sleep: password is not asked immediately"
+    let report = try reply(
+      """
+      {"process":\(getpid()),"scope":"mac","state":"awake","words":"Awake","withLid":false,
+      "isLidSettled":true,"lidWords":"\(words)"}
+      """)
+    let assertions = SystemAssertions()
+    let id = try assertions.hold(.system, name: "naplater", limit: 30)
+    defer { assertions.release(id) }
+    let server = try ControlServer(home.socket) { _ in report }
+    let answer = try await run(["on", "--lid"], home)
+    #expect(answer.status == 1)
+    #expect(answer.output == "Awake\nWith the lid closed: w\(words.dropFirst())\n")
+    #expect(answer.errors == "naplater: the Mac will sleep when its lid is closed\n")
+    withExtendedLifetime(server) {}
+  }
+
   @Test func asksTheApplication() async throws {
     let home = Home()
     var asked: [Request.Wish] = []
@@ -78,7 +112,8 @@ struct ControlTests {
   @Test func doesNotBelieveTheApplicationAlone() async throws {
     let home = Home()
     let words = "\"words\":\"Awake\""
-    let awake = try reply(#"{"process":1,"scope":"mac","withLid":false,"state":"awake",\#(words)}"#)
+    let awake = try reply(
+      #"{"process":1,"scope":"mac","withLid":false,"isLidSettled":true,"state":"awake",\#(words)}"#)
     let server = try ControlServer(home.socket) { _ in awake }
     let result = try await run(["on"], home)
     #expect(result.status == 1)
@@ -89,7 +124,8 @@ struct ControlTests {
   @Test func passesOnWhatIsWrong() async throws {
     let home = Home()
     let refusal = try reply(
-      #"{"process":1,"scope":"mac","withLid":false,"state":"off","problem":"This is no length"}"#)
+      #"{"process":1,"scope":"mac","withLid":false,"isLidSettled":true,"state":"off","problem":"This is no length"}"#
+    )
     let server = try ControlServer(home.socket) { _ in refusal }
     let result = try await run(["2h"], home)
     #expect(result.status == 1 && result.errors == "naplater: This is no length\n")
@@ -124,9 +160,9 @@ struct ControlTests {
     let path = home.socket.path
     for junk in [
       Data(), Data("{}".utf8), Data([0, 255, 1]), Data(repeating: 65, count: 1_000_000),
-      Data((String(repeating: " ", count: 20_000) + #"{"version":1,"wish":{"off":{}}}"#).utf8),
+      Data((String(repeating: " ", count: 20_000) + #"{"version":2,"wish":{"off":{}}}"#).utf8),
       Data(#"{"version":99,"wish":{"off":{}}}"#.utf8),
-      Data(#"{"version":1,"wish":{"until":{"_0":1e999}}}"#.utf8),
+      Data(#"{"version":2,"wish":{"until":{"_0":1e999}}}"#.utf8),
     ] {
       await Self.send(junk, to: path)
     }

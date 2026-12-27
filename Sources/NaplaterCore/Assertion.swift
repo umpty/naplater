@@ -7,6 +7,9 @@ package struct Assertion: Sendable, Equatable {
     case display = "PreventUserIdleDisplaySleep"
   }
 
+  /// Stands for the setting that prevents all sleep, which no process holds.
+  package static let sleepSetting = "SleepDisabled"
+
   package let id: UInt32
   package let process: Int32
   package let type: String

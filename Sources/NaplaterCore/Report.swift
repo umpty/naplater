@@ -5,7 +5,8 @@ package struct Request: Sendable, Equatable, Codable {
   package enum Wish: Sendable, Equatable, Codable {
     case report
     case off
-    case endless
+    /// As Turn On in the menu.
+    case on
     case seconds(Int)
     case until(Date)
     case process(Int32)
@@ -14,7 +15,7 @@ package struct Request: Sendable, Equatable, Codable {
   }
 
   /// Goes up when an older application would not understand the wish or a newer command not the answer.
-  package static let currentVersion = 1
+  package static let currentVersion = 2
 
   package let version: Int
   package let wish: Wish
@@ -40,8 +41,12 @@ package struct Report: Sendable, Equatable, Codable {
   package let process: Int32
   package let state: State
   package let scope: Scope
-  /// The guard holds the lid.
+  /// The guard holds the lid, and the Mac locks when it is closed.
   package let withLid: Bool
+  /// What the menu says about the lid.
+  package let lidWords: String?
+  /// Nothing about the lid is still on its way.
+  package let isLidSettled: Bool
   package let until: Date?
   package let secondsLeft: Int?
   /// How things are, in one line.
@@ -61,7 +66,9 @@ package struct Report: Sendable, Equatable, Codable {
       case .awake: .awake
       case .unconfirmed: .unconfirmed
       }
-    withLid = keeper.lid.isHeld
+    withLid = keeper.lid.isSure
+    lidWords = Words.lid(keeper.lid)
+    isLidSettled = keeper.lid.isSettled
     until = keeper.endDate
     secondsLeft = keeper.timeLeft.map { Int($0.rounded(.up)) }
     words = Words.state(of: keeper)
@@ -82,8 +89,9 @@ package struct Answer: Sendable {
   }
 
   package var line: String {
-    guard report?.withLid == true else { return state }
-    return "\(state), also with the lid closed"
+    if report?.withLid == true { return "\(state), also with the lid closed" }
+    guard report?.state == .awake, let words = report?.lidWords else { return state }
+    return "\(state)\nWith the lid closed: \(words.prefix(1).lowercased() + words.dropFirst())"
   }
 
   private var state: String {
@@ -121,6 +129,7 @@ package struct Answer: Sendable {
     let isRunning: Bool
     let scope: Scope?
     let withLid: Bool
+    let lid: String?
     let until: Date?
     let secondsLeft: Int?
     let reason: String?
@@ -130,7 +139,7 @@ package struct Answer: Sendable {
   package func json() throws -> String {
     let document = Document(
       state: report?.state ?? .off, isRunning: report != nil, scope: report?.scope,
-      withLid: report?.withLid ?? false,
+      withLid: report?.withLid ?? false, lid: report?.lidWords,
       until: report?.until, secondsLeft: report?.secondsLeft, reason: report?.words,
       others: others.map {
         .init(name: $0.name, reasons: $0.reasons, since: $0.since, keepsDisplay: $0.keepsDisplay)

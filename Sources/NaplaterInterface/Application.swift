@@ -60,7 +60,7 @@ package final class Application {
     case .report: keeper.settle()
     case .off: keeper.turnOff()
     case .lidNews(let news): keeper.hear(news)
-    case .endless, .seconds, .until, .process:
+    case .on, .seconds, .until, .process:
       switch length(request.wish) {
       case .failure(let refusal): problem = refusal.text
       case .success where request.withLid && !keeper.hasLid: problem = "This Mac has no lid"
@@ -90,7 +90,7 @@ package final class Application {
         return .failure(Refusal(text: "There is no process \(process)"))
       }
       return .success(.program(Program(process: process, name: owner.name)))
-    case .endless, .report, .off, .lidNews: return .success(.endless)
+    case .on, .report, .off, .lidNews: return .success(store.current.onLength)
     }
   }
 

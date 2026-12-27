@@ -10,39 +10,55 @@ package final class LidProcess {
   private let machine = SystemLid()
   private var sources: [any DispatchSourceProtocol] = []
 
-  /// Nothing when these are not the words that `SystemLidJob` starts it with.
+  private let file: URL
+  private let mail: Mail
+
+  /// Nothing when this is not the word that `SystemLidJob` starts it with. Without a plan it lets go of the lid, because
+  /// the one before may have held it, and ends.
   package init?(_ words: [String], socket: ControlSocket) {
-    guard words.count == 3, let application = Int32(words[0]), application > 0,
-      let limit = Int(words[1]), 0...100 ~= limit
-    else { return nil }
-    let deadline = TimeInterval(words[2])
-    guard deadline?.isFinite ?? (words[2] == "-") else { return nil }
+    guard words.count == 1, words[0].hasPrefix("/"), words[0].hasSuffix(".json") else {
+      return nil
+    }
+    file = URL(filePath: words[0])
     let mail = Mail(socket: socket)
+    self.mail = mail
+    guard let plan = Self.plan(in: file) else { exit(machine.hold(false) ? 0 : 1) }
     guardian = LidGuard(
-      limit: limit, deadline: deadline, machine: machine, clock: SystemClock(),
-      tell: { mail.send($0) },
+      plan, machine: machine, clock: SystemClock(), tell: { mail.send($0) },
       // launchd starts it again after anything but 0.
       finish: { mail.finish(with: $0 ? 0 : 1) })
-    around.watch(application) { [guardian] in guardian.end(.gone) }
+    around.watch(plan.application) { [guardian] in guardian.end(.gone) }
     listenToSignals()
     watchProgram()
   }
 
+  private static let longestPlan = 4096
+
+  private static func plan(in file: URL) -> LidPlan? {
+    guard let data = try? Data(contentsOf: file), data.count <= longestPlan,
+      let plan = try? JSONDecoder().decode(LidPlan.self, from: data), plan.isValid
+    else { return nil }
+    return plan
+  }
+
   package func start() { guardian.start() }
 
-  /// launchd and the shell ask this way. The answer is always to let go first.
+  /// launchd and the shell end it this way, and the application says so that there is another plan.
   private func listenToSignals() {
     for number in [SIGTERM, SIGINT, SIGHUP] {
-      signal(number, SIG_IGN)
-      let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
-      source.setEventHandler { [machine] in
-        MainActor.assumeIsolated {
-          exit(machine.hold(false) ? 0 : 1)
-        }
-      }
-      source.resume()
-      sources.append(source)
+      listen(to: number) { [guardian] in guardian.end(.stopped) }
     }
+    listen(to: SIGUSR1) { [guardian, file] in
+      if let plan = Self.plan(in: file) { guardian.follow(plan) } else { guardian.end(.gone) }
+    }
+  }
+
+  private func listen(to number: Int32, _ action: @escaping @MainActor () -> Void) {
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+    source.setEventHandler { MainActor.assumeIsolated(action) }
+    source.resume()
+    sources.append(source)
   }
 
   /// An application that is moved to the bin or replaced goes on running, but nobody expects it to.

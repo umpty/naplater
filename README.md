@@ -19,7 +19,7 @@ The face in the menu bar has its eyes open while the Mac is kept awake, and shut
 - **Turn On** and **Turn Off** come first, with how things are below.
 - **Keep Awake For** takes 15 minutes to 8 hours, or no end. **Until** takes a time, **Until Quit** an application that is open. The time that is left is next to the face.
 - **Keep Awake** says what: the Mac and its display, only the Mac while the display may turn off, or only the display. With only the display, the Mac may sleep as soon as somebody turns the display off.
-- **Also Keeping Awake** lists everything else that keeps the Mac awake at this moment, why, and since when. A click on an application brings it to the front.
+- **Also Keeping Awake** lists what else keeps the Mac awake at this moment, why, and since when, also when sleep is switched off with `pmset`. A click on an application brings it to the front.
 
 Sleep in the Apple menu and an empty battery still put the Mac to sleep, and so does a closed lid, unless you choose otherwise:
 
@@ -37,7 +37,7 @@ What happened is in the menu when you open it again. At another display nothing 
 
 It never outlasts naplater: when naplater quits, is killed, moved to the bin or replaced, the lid counts again, and a closed Mac goes to sleep. A process of its own sees to that, and macOS starts it again when somebody kills it. A restart clears everything.
 
-When a charger or a display is connected or taken away while the lid is closed, macOS may put the Mac to sleep all the same.
+Tested with the real kernel and a made lid, but not yet for hours on a real MacBook: when a charger or a display is connected or taken away while the lid is closed, or another program changes the same switch of macOS, the Mac may sleep all the same.
 
 ### Triggers
 
@@ -68,7 +68,7 @@ naplater off
 naplater status
 ```
 
-A command does the same as the menu, and opens naplater when it does not run. It says how things are after it, and exits with 0 only when macOS confirms it. `naplater status` also lists what else keeps the Mac awake:
+A command does the same as the menu, and opens naplater when it does not run. `naplater on` is Turn On, and lasts as long. It says how things are after it, and exits with 0 only when macOS confirms it. `naplater status` also lists what else keeps the Mac awake:
 
 ```
 Awake: until 18:00, 1h 42m left
@@ -77,7 +77,7 @@ Also keeping awake:
 Music  Sound, since 17:04
 ```
 
-`--lid` keeps it awake with the lid closed too. With `--json` the answer is one object: `state` is `awake`, `off`, `low` when the battery is below the limit, or `unconfirmed`, next to `isRunning`, `scope`, `withLid`, `until`, `secondsLeft`, `reason` and `others`. What does not apply is left out. `naplater --help` has the exit codes.
+`--lid` keeps it awake with the lid closed too, and fails when the Mac would sleep because the password is not asked immediately. With `--json` the answer is one object: `state` is `awake`, `off`, `low` when the battery is below the limit, or `unconfirmed`, next to `isRunning`, `scope`, `withLid`, `lid`, `until`, `secondsLeft`, `reason` and `others`. What does not apply is left out. `naplater --help` has the exit codes.
 
 ### Battery
 
