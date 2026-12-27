@@ -8,29 +8,30 @@ Not released yet.
 
 ## Install and update
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- naplater
-```
+Needs macOS 15 or newer. Open the disk image and drag Naplater to Applications. To update, quit Naplater first and do the same.
 
-Run the same command again to update. With Homebrew: `brew install umpty/tap/naplater` and `brew upgrade`.
+The application is not signed with an Apple certificate. When the disk image was downloaded with a browser, macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 
 ## Usage
 
-```sh
-naplater
-naplater umpty
-```
+Click the face in the menu bar. With its eyes open the Mac stays awake, with its eyes shut it may sleep. Click again to end it.
 
-```swift
-import Naplater
+A click with the right button opens the menu:
 
-print(greet("umpty"))
-```
+- **Keep Awake For** takes 15 minutes to 8 hours, or no end. The time that is left is next to the face.
+- **Keep Awake** says what: the Mac and its display, only the Mac while the display may turn off, or only the display. With only the display, the Mac may sleep as soon as somebody turns the display off.
+
+A closed lid, Sleep in the Apple menu and an empty battery still put the Mac to sleep.
+
+What Naplater shows is what macOS says, not what it hopes. `pmset -g assertions` shows the same. A time limit is given to macOS too, which ends it even when Naplater hangs, and when Naplater quits, nothing stays behind.
+
+It asks for no permission and opens no network connection.
 
 ## Development
 
 ```sh
 make check
+make bundle
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
