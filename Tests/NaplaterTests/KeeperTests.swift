@@ -6,16 +6,21 @@ import Testing
 struct KeeperTests {
   let assertions = FakeAssertions()
   let clock = FakeClock()
+  let around = FakeSurroundings()
+  let store = PreferencesStore(defaults: FakeStorage())
 
   func keeper(_ scope: Scope = .macAndDisplay) -> Keeper {
-    Keeper(assertions: assertions, clock: clock, scope: scope)
+    let keeper = Keeper(assertions: assertions, clock: clock, around: around, store: store)
+    store.changed = { [weak keeper] in keeper?.settle() }
+    store.update { $0.scope = scope }
+    return keeper
   }
 
   @Test func holdsWhatTheScopeNames() {
     for scope in Scope.allCases {
       let keeper = keeper(scope)
       keeper.turnOn(.endless)
-      #expect(keeper.state == .awake(.never))
+      #expect(keeper.state == .awake(.never, nil))
       #expect(assertions.kinds == Set(scope.kinds.map(\.rawValue)))
       #expect(assertions.limits == [nil])
       keeper.turnOff()
@@ -24,10 +29,10 @@ struct KeeperTests {
     }
   }
 
-  @Test func givesTheSystemTheSameLimit() {
+  @Test func givesTheSystemALimitJustBehind() {
     let keeper = keeper()
     keeper.turnOn(.seconds(900))
-    #expect(assertions.limits == [900])
+    #expect(assertions.limits == [905])
     #expect(keeper.timeLeft == 900)
   }
 
@@ -51,7 +56,7 @@ struct KeeperTests {
     clock.set(ahead: 7200)
     keeper.settle()
     #expect(keeper.timeLeft == 3600)
-    #expect(assertions.limits == [3600])
+    #expect(assertions.limits == [3605])
   }
 
   @Test func aTimeFollowsAChangedClock() {
@@ -60,7 +65,7 @@ struct KeeperTests {
     clock.set(ahead: 3600)
     keeper.settle()
     #expect(keeper.timeLeft == 3600)
-    #expect(assertions.limits == [3600])
+    #expect(assertions.limits == [3605])
     #expect(clock.plannedIn == 3600)
     clock.set(ahead: 3600)
     keeper.settle()
@@ -77,8 +82,8 @@ struct KeeperTests {
     let keeper = keeper()
     keeper.turnOn(.endless)
     keeper.turnOn(.seconds(60))
-    keeper.scope = .display
-    keeper.scope = .mac
+    store.update { $0.scope = .display }
+    store.update { $0.scope = .mac }
     #expect(assertions.least >= 1)
     #expect(assertions.kinds == [Assertion.Kind.system.rawValue])
   }
@@ -97,7 +102,7 @@ struct KeeperTests {
     keeper.turnOn(.endless)
     assertions.forgetAll()
     keeper.settle()
-    #expect(keeper.state == .awake(.never))
+    #expect(keeper.state == .awake(.never, nil))
     #expect(assertions.entries.count == 2)
   }
 
@@ -127,5 +132,68 @@ struct KeeperTests {
     assertions.answers = false
     keeper.turnOn(.endless)
     #expect(keeper.state == .unconfirmed)
+  }
+
+  @Test func staysUntilAProgramQuits() {
+    let keeper = keeper()
+    keeper.turnOn(.program(Program(process: 77, name: "make")))
+    #expect(around.watched == 77)
+    #expect(Words.state(of: keeper) == "Until make quits")
+    around.end()
+    #expect(keeper.state == .off)
+    #expect(assertions.entries.isEmpty)
+  }
+
+  @Test func aProgramOfBeforeEndsNothing() {
+    let keeper = keeper()
+    keeper.turnOn(.program(Program(process: 77, name: "make")))
+    keeper.turnOn(.endless)
+    #expect(around.watched == nil)
+    around.end()
+    #expect(keeper.state == .awake(.never, nil))
+  }
+
+  @Test func followsTheAdapter() {
+    around.power = Power(isOnBattery: true, level: 80)
+    let keeper = keeper()
+    store.update { $0.triggers.onAdapter = true }
+    #expect(keeper.state == .off)
+    around.power?.isOnBattery = false
+    #expect(keeper.state == .awake(.never, "On power adapter"))
+    around.power?.isOnBattery = true
+    #expect(keeper.state == .off)
+    #expect(assertions.entries.isEmpty)
+  }
+
+  @Test func stopsBelowTheLimitOfTheBattery() {
+    around.power = Power(isOnBattery: true, level: 10)
+    let keeper = keeper()
+    keeper.turnOn(.endless)
+    #expect(keeper.state == .awake(.never, nil))
+    around.power?.level = 9
+    #expect(keeper.state == .low)
+    #expect(assertions.entries.isEmpty)
+    around.power?.isOnBattery = false
+    #expect(keeper.state == .off)
+  }
+
+  @Test func plansTheNextChangeOfASchedule() {
+    let calendar = Calendar.autoupdatingCurrent
+    let minutes =
+      calendar.component(.hour, from: clock.now.date) * 60
+      + calendar.component(.minute, from: clock.now.date)
+    let start = (minutes + 60) % 1440
+    let keeper = keeper()
+    store.update {
+      $0.triggers.schedules = [
+        Schedule(days: Set(1...7), start: start, end: (start + 60) % 1440)
+      ]
+    }
+    #expect(keeper.state == .off)
+    clock.pass(clock.plannedIn ?? 0)
+    #expect(keeper.timeLeft == 3600)
+    clock.pass(3600)
+    #expect(keeper.state == .off)
+    #expect(assertions.entries.isEmpty)
   }
 }

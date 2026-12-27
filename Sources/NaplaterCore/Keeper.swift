@@ -7,12 +7,28 @@ package protocol Clock: AnyObject {
   func call(after delay: TimeInterval?, _ action: @escaping @MainActor () -> Void)
 }
 
+/// What happens around the program that decides about sleep.
+@MainActor
+package protocol Surroundings: AnyObject {
+  /// Called when the power or the running programs changed.
+  var changed: () -> Void { get set }
+  /// Nothing when there is no battery.
+  var power: Power? { get }
+  /// Identifiers of the applications that run.
+  var running: Set<String> { get }
+  /// Calls `ended` once when the process ends, or at once when it is not there. Replaces the process before it.
+  func watch(_ process: Int32?, ended: @escaping @MainActor () -> Void)
+}
+
 /// Keeps the Mac awake for as long as it should be, and knows from macOS whether it is.
 @MainActor
 package final class Keeper {
   package enum State: Sendable, Equatable {
     case off
-    case awake(End)
+    /// The battery is below the limit, so what would keep the Mac awake does not.
+    case low
+    /// With the words of the trigger, or nothing when it was the user.
+    case awake(End, String?)
     /// The list of macOS does not show what was asked for.
     case unconfirmed
   }
@@ -26,61 +42,104 @@ package final class Keeper {
   private static let name = "Naplater"
   /// Differences between both clocks that are not worth a new request.
   private static let tolerance: TimeInterval = 1
+  /// How much later macOS ends it by itself. Without it there would be a moment without between two schedules.
+  private static let grace: TimeInterval = 5
 
   package private(set) var state = State.off
   package var changed: () -> Void = {}
-  private var wanted: End?
+  private var rules = Rules()
   private var held: Hold?
   /// What was let go of and has to be gone from the list.
   private var released: Set<UInt32> = []
   private let assertions: any Assertions
   private let clock: any Clock
+  private let around: any Surroundings
+  private let store: PreferencesStore
 
-  package var scope: Scope {
-    didSet { if scope != oldValue { settle() } }
-  }
-
-  package init(assertions: any Assertions, clock: any Clock, scope: Scope) {
+  package init(
+    assertions: any Assertions, clock: any Clock, around: any Surroundings, store: PreferencesStore
+  ) {
     self.assertions = assertions
     self.clock = clock
-    self.scope = scope
+    self.around = around
+    self.store = store
+    around.changed = { [weak self] in self?.settle() }
   }
 
   package var timeLeft: TimeInterval? {
-    guard case .awake(let end) = state else { return nil }
+    guard case .awake(let end, _) = state else { return nil }
     return end.timeLeft(at: clock.now)
   }
 
   package var endDate: Date? {
-    guard case .awake(let end) = state else { return nil }
+    guard case .awake(let end, _) = state else { return nil }
     return end.date(at: clock.now)
   }
 
+  package var date: Date { clock.now.date }
+  package var power: Power? { around.power }
+
   package func turnOn(_ length: Length) {
-    wanted = length.end(from: clock.now)
+    let end = length.end(from: clock.now)
+    rules.turnOn(until: end, facts().facts)
+    if case .program(let program) = end {
+      around.watch(program.process) { [weak self] in
+        self?.rules.ended(process: program.process)
+        self?.settle()
+      }
+    } else {
+      around.watch(nil) {}
+    }
     settle()
   }
 
   package func turnOff() {
-    wanted = nil
+    rules.turnOff(facts().facts)
+    around.watch(nil) {}
     settle()
+  }
+
+  package func toggle() {
+    switch state {
+    case .off, .low: turnOn(store.current.clickLength)
+    case .awake, .unconfirmed: turnOff()
+    }
+  }
+
+  private func facts() -> (facts: Rules.Facts, change: Date?) {
+    let now = clock.now
+    let power = around.power
+    let preferences = store.current
+    let (active, change) = preferences.triggers.active(
+      at: now.date, .autoupdatingCurrent, power: power, running: around.running)
+    let isLow = power.map { $0.isOnBattery && $0.level < preferences.batteryLimit } ?? false
+    return (Rules.Facts(now: now, active: active, isLow: isLow), change)
   }
 
   /// Brings macOS in line with what is wanted, and reads back what became of it. Called whenever something changed.
   package func settle() {
-    let now = clock.now
-    if let left = wanted?.timeLeft(at: now), left <= 0 { wanted = nil }
-    if let wanted {
-      if !isHeld(until: wanted, at: now) { hold(until: wanted, at: now) }
+    let (facts, change) = facts()
+    let verdict = rules.decide(facts)
+    let now = facts.now
+    var left: TimeInterval?
+    if case .on(let end, _) = verdict {
+      left = end.timeLeft(at: now)
+      if !isHeld(until: end, at: now) { hold(until: end, at: now) }
     } else {
       release(held)
       held = nil
     }
-    clock.call(after: wanted?.timeLeft(at: now)) { [weak self] in self?.settle() }
-    let next = readBack()
-    let isChanged = next != state
-    state = next
+    let next = [left, change.map { $0.timeIntervalSince(now.date) }].compactMap(\.self).min()
+    clock.call(after: next) { [weak self] in self?.settle() }
+    let state = readBack(verdict)
+    let isChanged = state != self.state
+    self.state = state
     if isChanged { changed() }
+  }
+
+  /// What else keeps the Mac awake now. Nothing when macOS does not answer.
+  package func others(owner: (Int32) -> Owner?) -> [Holder]? {
+    assertions.list().map { Holder.all(in: $0, besides: getpid(), owner: owner) }
   }
 
   private func isHeld(until end: End, at now: Moment) -> Bool {
@@ -93,8 +152,8 @@ package final class Keeper {
   private func hold(until end: End, at now: Moment) {
     let left = end.timeLeft(at: now)
     var ids: [Assertion.Kind: UInt32] = [:]
-    for kind in scope.kinds {
-      ids[kind] = try? assertions.hold(kind, name: Self.name, limit: left)
+    for kind in store.current.scope.kinds {
+      ids[kind] = try? assertions.hold(kind, name: Self.name, limit: left.map { $0 + Self.grace })
     }
     let old = held
     held = Hold(ids: ids, end: end, deadline: left.map { now.uptime + $0 })
@@ -109,16 +168,22 @@ package final class Keeper {
   }
 
   private func isListed(_ hold: Hold) -> Bool {
-    guard Set(hold.ids.keys) == scope.kinds, let list = assertions.list() else { return false }
+    guard Set(hold.ids.keys) == store.current.scope.kinds, let list = assertions.list() else {
+      return false
+    }
     return Set(list.map(\.id)).isSuperset(of: hold.ids.values)
   }
 
-  private func readBack() -> State {
-    guard let list = assertions.list() else { return held == nil ? .off : .unconfirmed }
-    let listed = Set(list.map(\.id))
-    released.formIntersection(listed)
-    guard released.isEmpty else { return .unconfirmed }
-    guard let held else { return .off }
-    return isListed(held) ? .awake(held.end) : .unconfirmed
+  private func readBack(_ verdict: Rules.Verdict) -> State {
+    if let list = assertions.list() {
+      released.formIntersection(list.map(\.id))
+      guard released.isEmpty else { return .unconfirmed }
+    }
+    switch verdict {
+    case .off: return .off
+    case .low: return .low
+    case .on(let end, let words):
+      return held.map(isListed) == true ? .awake(end, words) : .unconfirmed
+    }
   }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import IOKit.pwr_mgt
 
 // Uses the installed application the way a person does, and asks pmset what became of it.
 guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
@@ -59,6 +60,15 @@ func kinds() -> Set<String> {
     })
 }
 
+/// Asks macOS without starting a program, which would be most of the time that is measured.
+func isListed() -> Bool {
+  var answer: Unmanaged<CFDictionary>?
+  guard IOPMCopyAssertionsByProcess(&answer) == kIOReturnSuccess,
+    let list = answer?.takeRetainedValue() as? [NSNumber: Any], let running = running()
+  else { return false }
+  return list[NSNumber(value: running.processIdentifier)] != nil
+}
+
 let both: Set = ["PreventUserIdleSystemSleep", "PreventUserIdleDisplaySleep"]
 
 func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
@@ -98,7 +108,7 @@ func click(_ button: CGMouseButton) {
     CGEvent(
       mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)?
       .post(tap: .cghidEventTap)
-    wait(0.05)
+    if type != .leftMouseUp { wait(0.05) }
   }
 }
 
@@ -119,7 +129,7 @@ func openMenu() -> Bool {
 func choose(_ label: String) -> Bool {
   guard openMenu() else { return false }
   guard
-    let item = menuItems().first(where: { attribute($0, kAXTitleAttribute) as? String == label })
+    let item = menuItems().first(where: { name($0) == label })
   else { return false }
   let isDone = AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
   wait(0.5)
@@ -141,7 +151,8 @@ wait(1)
 
 picture("off")
 click(.left)
-let time = waitFor(5) { kinds() == both }
+let time = waitFor(5) { isListed() }
+check("both are held", kinds() == both)
 check("a click keeps the Mac awake", time != nil, "\(Int(time ?? 0)) ms")
 picture("on")
 click(.left)
@@ -150,10 +161,11 @@ check("a second click ends it", waitFor(5) { listed().isEmpty } != nil)
 check("a click with the right button opens the menu", openMenu())
 wait(0.5)
 picture("menu-off")
-let labels = menuItems().compactMap { attribute($0, kAXTitleAttribute) as? String }
+let labels = menuItems().map(name)
 print("     \(labels.filter { !$0.isEmpty })")
-run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to key code 53"])
-wait(0.5)
+escape()
+
+check("closing the menu does not turn it on", listed().isEmpty)
 
 check("15 Minutes is chosen", choose("15 Minutes"))
 check(
@@ -164,14 +176,148 @@ check("the countdown is next to the symbol", title() == "15m", title())
 check("the menu opens while awake", openMenu())
 wait(0.5)
 picture("menu-on")
-run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to key code 53"])
-wait(0.5)
+escape()
+check("closing the menu does not turn it off", kinds() == both, "\(kinds())")
 check("Display is chosen", choose("Display"))
 check("only the display is held", kinds() == ["PreventUserIdleDisplaySleep"], "\(kinds())")
 check("Mac is chosen", choose("Mac"))
 check("only the Mac is held", kinds() == ["PreventUserIdleSystemSleep"], "\(kinds())")
 check("Turn Off is chosen", choose("Turn Off"))
 check("nothing is held after it", listed().isEmpty)
+
+func subitem(_ parent: String, _ label: String?) -> Bool {
+  guard openMenu(),
+    let item = menuItems().first(where: { name($0) == parent }),
+    let menu = children(item).first,
+    let choice = children(menu).first(where: { label == nil || name($0) == label })
+  else { return false }
+  let isDone = AXUIElementPerformAction(choice, kAXPressAction as CFString) == .success
+  wait(0.5)
+  return isDone
+}
+
+func name(_ element: AXUIElement) -> String {
+  attribute(element, kAXTitleAttribute) as? String ?? ""
+}
+
+func escape() {
+  run("/usr/bin/osascript", ["-e", "tell application \"System Events\" to key code 53"])
+  wait(0.5)
+}
+
+func open(_ application: String) {
+  run("/usr/bin/open", ["-a", application])
+  _ = waitFor(20) {
+    NSWorkspace.shared.runningApplications.contains { $0.localizedName == application }
+  }
+}
+
+/// Starts the application again with these preferences.
+func restart(_ preferences: [String: any Encodable]) {
+  if let running = running() { kill(running.processIdentifier, SIGKILL) }
+  _ = waitFor { running() == nil }
+  run("/usr/bin/defaults", ["delete", identifier])
+  for (key, value) in preferences {
+    let data = (try? JSONEncoder().encode(value)) ?? Data()
+    let digits = data.map { String(format: "%02x", $0) }.joined()
+    run("/usr/bin/defaults", ["write", identifier, key, "-data", digits])
+  }
+  run("/usr/bin/open", ["/Applications/Naplater.app"])
+  _ = waitFor(20) { statusItem() != nil }
+  wait(1)
+}
+
+// MARK: What else keeps the Mac awake
+
+let other = Process()
+other.executableURL = URL(filePath: "/usr/bin/caffeinate")
+other.arguments = ["-i", "/bin/sleep", "600"]
+try other.run()
+wait(1)
+check("the menu opens again", openMenu())
+picture("menu-others")
+check("it lists what another program holds", menuItems().contains { name($0) == "caffeinate" })
+other.terminate()
+check(
+  "the open menu follows the end of it",
+  waitFor(10) { !menuItems().contains { name($0) == "caffeinate" } } != nil)
+escape()
+
+// MARK: Until something ends
+
+check("an hour of the clock is chosen", subitem("Until", nil))
+check(
+  "it has a limit of at most an hour",
+  listed().allSatisfy { $0.contains("Timeout will") } && !listed().isEmpty)
+open("TextEdit")
+check("it waits for TextEdit", subitem("Until Quit", "TextEdit"))
+check("it is on", kinds() == both, "\(kinds())")
+run("/usr/bin/pkill", ["-9", "-x", "TextEdit"])
+check("it is off after the end of TextEdit", waitFor(5) { listed().isEmpty } != nil)
+
+// MARK: Triggers
+
+struct Choice: Encodable {
+  let id: String
+  let name: String
+}
+
+restart(["programs": [Choice(id: "com.apple.TextEdit", name: "TextEdit")]])
+check("a program that does not run changes nothing", listed().isEmpty)
+open("TextEdit")
+check("a program that starts turns it on", waitFor(5) { kinds() == both } != nil)
+click(.left)
+check("a click ends it while the program runs", waitFor(5) { listed().isEmpty } != nil)
+click(.left)
+check("another click turns it on again", waitFor(5) { kinds() == both } != nil)
+run("/usr/bin/pkill", ["-9", "-x", "TextEdit"])
+wait(2)
+check("the end of the program does not end what the user turned on", kinds() == both)
+click(.left)
+
+struct Hours: Encodable {
+  let id = UUID()
+  let days = Array(1...7)
+  let start: Int
+  let end: Int
+}
+
+let parts = Calendar.current.dateComponents([.hour, .minute], from: Date() + 60)
+let start = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+restart(["schedules": [Hours(start: start, end: (start + 30) % 1440)]])
+check("a schedule is off before its start", listed().isEmpty)
+check("it turns on at its start", waitFor(65) { kinds() == both } != nil)
+let minute = Calendar.current.component(.second, from: Date())
+check("it does so on time", minute <= 2, "\(minute) s")
+picture("schedule")
+let format = DateFormatter()
+format.dateFormat = "MMddHHmm"
+run("/usr/bin/sudo", ["date", format.string(from: Date() + 3600)])
+check("a clock that is set ahead ends it", waitFor(5) { listed().isEmpty } != nil)
+run("/usr/bin/sudo", ["sntp", "-sS", "time.apple.com"])
+check("the right time turns it on again", waitFor(10) { kinds() == both } != nil)
+
+// MARK: Shortcut and settings
+
+struct Keys: Encodable {
+  let keyCode = 45
+  let character = "n"
+  let modifiers = 11
+}
+
+restart(["shortcut": Keys()])
+for isDown in [true, false] {
+  let event = CGEvent(keyboardEventSource: nil, virtualKey: 45, keyDown: isDown)
+  event?.flags = [.maskCommand, .maskControl, .maskAlternate]
+  event?.post(tap: .cghidEventTap)
+  wait(0.05)
+}
+check("the shortcut turns it on", waitFor(5) { kinds() == both } != nil)
+click(.left)
+check("the settings open", choose("Settings…"))
+wait(1)
+picture("settings")
+escape()
 
 click(.left)
 check("it is on before the end of the program", waitFor(5) { !listed().isEmpty } != nil)

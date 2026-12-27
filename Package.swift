@@ -49,7 +49,7 @@ let package = Package(
     ),
     .testTarget(
       name: "NaplaterSystemTests",
-      dependencies: ["NaplaterCore", "NaplaterSystem", "NaplaterApp"],
+      dependencies: ["NaplaterCore", "NaplaterInterface", "NaplaterSystem", "NaplaterApp"],
       swiftSettings: settings
     ),
   ],
