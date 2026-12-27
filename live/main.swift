@@ -263,7 +263,8 @@ func subitem(_ parent: String, _ label: String?) -> Bool {
   guard openMenu(),
     let item = menuItems().first(where: { name($0) == parent }),
     let menu = children(item).first,
-    let choice = children(menu).first(where: { choice in label.map { isNamed(choice, $0) } ?? true })
+    let choice = children(menu).first(where: { choice in label.map { isNamed(choice, $0) } ?? true }
+    )
   else { return false }
   let isDone = AXUIElementPerformAction(choice, kAXPressAction as CFString) == .success
   wait(0.5)

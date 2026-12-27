@@ -203,7 +203,9 @@ struct InterfaceTests {
     stage.login.needsApproval = true
     settings.setOpensAtLogin(true)
     #expect(!settings.opensAtLogin)
-    #expect(settings.loginProblem == "Allow it in System Settings, Login Items")
+    #expect(settings.loginProblem == "Switched off in Login Items")
+    settings.openLoginItems()
+    #expect(stage.login.openings == 1)
   }
 
   @Test func changesSchedulesAndPrograms() async {

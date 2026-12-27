@@ -39,6 +39,8 @@ package protocol LoginItem: AnyObject {
   /// It is registered, and the user has to allow it in System Settings.
   var needsApproval: Bool { get }
   func setEnabled(_ enabled: Bool) throws
+  /// Opens the list of macOS, which also takes an application that macOS refuses here.
+  func openSettings()
 }
 
 /// An application that runs, or lies on the disk.

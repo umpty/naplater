@@ -9,6 +9,8 @@ package final class SystemLoginItem: LoginItem {
 
   package var needsApproval: Bool { SMAppService.mainApp.status == .requiresApproval }
 
+  package func openSettings() { SMAppService.openSystemSettingsLoginItems() }
+
   package func setEnabled(_ enabled: Bool) throws {
     if enabled {
       try SMAppService.mainApp.register()

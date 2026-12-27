@@ -78,9 +78,11 @@ package final class SettingsModel {
     opensAtLogin = login.isEnabled
     loginProblem =
       if opensAtLogin == isOn { nil } else if login.needsApproval {
-        "Allow it in System Settings, Login Items"
+        "Switched off in Login Items"
       } else { "Refused by macOS" }
   }
+
+  package func openLoginItems() { login.openSettings() }
 
   package func addSchedule() {
     let working = Set(2...6)
