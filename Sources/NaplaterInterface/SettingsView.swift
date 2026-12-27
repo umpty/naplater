@@ -38,8 +38,11 @@ package struct SettingsView: View {
   @ViewBuilder private var general: some View {
     SettingsSection {
       SettingsRow("Open at login", problem: model.loginProblem) {
-        switchControl(
-          "Open at login", Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
+        HStack(spacing: Theme.Space.medium) {
+          if model.loginProblem != nil { Button("Login Items") { model.openLoginItems() } }
+          switchControl(
+            "Open at login", Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
+        }
       }
       SettingsRow("Shortcut", problem: model.shortcutProblem) {
         ShortcutField(model: model)

@@ -263,7 +263,8 @@ func subitem(_ parent: String, _ label: String?) -> Bool {
   guard openMenu(),
     let item = menuItems().first(where: { name($0) == parent }),
     let menu = children(item).first,
-    let choice = children(menu).first(where: { label == nil || isNamed($0, label) })
+    let choice = children(menu).first(where: { choice in label.map { isNamed(choice, $0) } ?? true }
+    )
   else { return false }
   let isDone = AXUIElementPerformAction(choice, kAXPressAction as CFString) == .success
   wait(0.5)
@@ -282,8 +283,11 @@ func escape() {
 func open(_ application: String) {
   run("/usr/bin/open", ["-a", application])
   _ = waitFor(20) {
-    NSWorkspace.shared.runningApplications.contains { $0.localizedName == application }
+    NSWorkspace.shared.runningApplications.contains {
+      $0.localizedName == application && $0.isFinishedLaunching
+    }
   }
+  wait(1)
 }
 
 /// Starts the application again with these preferences.

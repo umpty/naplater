@@ -192,6 +192,8 @@ final class FakeLogin: LoginItem {
   var isEnabled = false
   var needsApproval = false
   var refuses = false
+  private(set) var openings = 0
+  func openSettings() { openings += 1 }
   /// Says yes and does nothing.
   var ignores = false
 
