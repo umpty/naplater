@@ -14,10 +14,9 @@ The application is not signed with an Apple certificate. When the disk image was
 
 ## Usage
 
-Click the face in the menu bar. With its eyes open the Mac stays awake, with its eyes shut it may sleep. Click again to end it.
+The face in the menu bar has its eyes open while the Mac is kept awake, and shut while it may sleep. A click opens the menu:
 
-A click with the right button, or with ⌃ or ⌥ held, opens the menu:
-
+- **Turn On** and **Turn Off** come first, with how things are below.
 - **Keep Awake For** takes 15 minutes to 8 hours, or no end. **Until** takes a time, **Until Quit** an application that is open. The time that is left is next to the face.
 - **Keep Awake** says what: the Mac and its display, only the Mac while the display may turn off, or only the display. With only the display, the Mac may sleep as soon as somebody turns the display off.
 - **Also Keeping Awake** lists everything else that keeps the Mac awake at this moment, why, and since when. A click on an application brings it to the front.
@@ -34,6 +33,35 @@ Under Settings, Triggers, the Mac stays awake by itself:
 
 What you did last wins. A trigger never ends what you turned on. When you turn it off, or choose an end, while a trigger is on, that trigger is quiet until the next time that it starts.
 
+### In a terminal
+
+The application is its own command. This gives it a short name:
+
+```sh
+sudo mkdir -p /usr/local/bin
+sudo ln -sf /Applications/Naplater.app/Contents/MacOS/naplater /usr/local/bin/naplater
+```
+
+```sh
+naplater 2h
+naplater until 18:00
+make & naplater while $!
+naplater on
+naplater off
+naplater status
+```
+
+A command does the same as the menu, and opens Naplater when it does not run. It says how things are after it, and exits with 0 only when macOS confirms it. `naplater status` also lists what else keeps the Mac awake:
+
+```
+Awake: until 18:00, 1h 42m left
+
+Also keeping awake:
+Music  Sound, since 17:04
+```
+
+With `--json` the answer is one object: `state` is `awake`, `off`, `low` when the battery is below the limit, or `unconfirmed`, next to `isRunning`, `scope`, `until`, `secondsLeft`, `reason` and `others`. What does not apply is left out. `naplater --help` has the exit codes.
+
 ### Battery
 
 On battery it ends below the limit, 10 percent unless you change it, and no trigger starts it. Turned on again by hand, it stays on.
@@ -48,7 +76,7 @@ It asks for no permission, installs no service and opens no network connection.
 
 ## Configuration
 
-Everything is in Settings: opening at login, a shortcut that works in every program, how long a click lasts, the countdown, the battery limit and the triggers.
+Everything is in Settings: opening at login, a shortcut that turns it on and off in every program, how long Turn On lasts, the countdown, the battery limit and the triggers.
 
 ## Development
 

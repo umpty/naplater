@@ -1,30 +1,126 @@
 import AppKit
-import Foundation
+import NaplaterCore
+import NaplaterSystem
 
 @main
 enum Program {
   static let version = "0.1.0"
-  private static let usage = """
-    USAGE: naplater [--version] [--help]
+  private static let startLimit = Duration.seconds(15)
+  private static let attemptInterval = Duration.milliseconds(50)
 
-    Keeps the Mac awake from the menu bar. Without an option it starts the application.
+  private enum Status: Int32 {
+    case success = 0
+    case failure = 1
+    case wrongUsage = 2
+  }
 
-    Exit codes: 0 success, 1 failure, 2 wrong usage.
-    """
+  private struct Failure: Error { let text: String }
 
+  /// Opened from the Finder it is the application, typed in a terminal the command.
   @MainActor
   static func main() {
-    switch Array(CommandLine.arguments.dropFirst()) {
-    case []: start()
-    case ["--version"]: write(version, to: .standardOutput, status: 0)
-    case ["--help"], ["-h"]: write(usage, to: .standardOutput, status: 0)
-    default: write("Unknown option\n\(usage)", to: .standardError, status: 2)
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments.isEmpty, isatty(STDIN_FILENO) == 0 { return start() }
+    do {
+      let (command, isJSON) = try Command.parse(
+        arguments, now: Date(), .autoupdatingCurrent)
+      try run(command, isJSON: isJSON)
+    } catch let mistake as Command.Mistake {
+      end("naplater: \(mistake.text)\n\(Command.usage)", .wrongUsage)
+    } catch let failure as Failure {
+      end("naplater: \(failure.text)", .failure)
+    } catch {
+      end("naplater: \(error.localizedDescription)", .failure)
     }
   }
 
-  private static func write(_ text: String, to output: FileHandle, status: Int32) -> Never {
-    do { try output.write(contentsOf: Data("\(text)\n".utf8)) } catch { exit(1) }
-    exit(status)
+  @MainActor
+  private static func run(_ command: Command, isJSON: Bool) throws {
+    var isRequired = true
+    let wish: Request.Wish
+    switch command {
+    case .help: return end(Command.usage, .success)
+    case .version: return end(version, .success)
+    case .status, .off:
+      wish = command == .off ? .off : .report
+      isRequired = false
+    case .on(.seconds(let count)): wish = .seconds(count)
+    case .on(.until(let date)): wish = .until(date)
+    case .on: wish = .endless
+    case .waitFor(let process):
+      guard SystemSurroundings.exists(process) else {
+        throw Failure(text: "there is no process \(process)")
+      }
+      wish = .process(process)
+    }
+    let report = try send(Request(wish), starts: isRequired)
+    if let problem = report?.problem { throw Failure(text: problem) }
+    guard let list = SystemAssertions().list() else {
+      throw Failure(text: "macOS does not say what keeps the Mac awake")
+    }
+    let isListed = report.map { report in list.contains { $0.process == report.process } }
+    let others = Holder.all(in: list, besides: report?.process ?? getpid(), owner: Owners.owner)
+    let answer = Answer(report: report, others: command == .status ? others : [], now: Date())
+    try write("\(isJSON ? answer.json() : answer.text)\n", to: .standardOutput)
+    // The word of the application is not enough: the list has to say the same.
+    let isAwake = report?.state == .awake
+    guard report?.state != .unconfirmed, isListed ?? false == isAwake else {
+      throw Failure(text: "macOS does not confirm this")
+    }
+    if isRequired, !isAwake { throw Failure(text: "the Mac is not kept awake") }
+  }
+
+  /// Nothing when the application does not run and does not have to.
+  @MainActor
+  private static func send(_ request: Request, starts: Bool) throws -> Report? {
+    do {
+      return try ControlSocket.standard.send(request)
+    } catch ControlProblem.notRunning {
+      guard starts else { return nil }
+    } catch ControlProblem.failed(let text) {
+      throw Failure(text: text)
+    }
+    try openApplication()
+    let limit = ContinuousClock.now + startLimit
+    while ContinuousClock.now < limit {
+      do {
+        return try ControlSocket.standard.send(request)
+      } catch ControlProblem.notRunning {
+        Thread.sleep(forTimeInterval: attemptInterval / .seconds(1))
+      } catch ControlProblem.failed(let text) {
+        throw Failure(text: text)
+      }
+    }
+    throw Failure(text: "Naplater did not start")
+  }
+
+  private static func openApplication() throws {
+    guard let program = Bundle.main.executableURL?.resolvingSymlinksInPath(),
+      case let path = program.path(percentEncoded: false),
+      let bundle = Owners.owner(at: path).bundle
+    else { throw Failure(text: "this command is not inside of Naplater.app, so it cannot open it") }
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/bin/open")
+    process.arguments = ["-g", bundle]
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+      throw Failure(text: "Naplater cannot be opened, is somebody logged in at the screen?")
+    }
+  }
+
+  private static func write(_ text: String, to output: FileHandle) throws {
+    try output.write(contentsOf: Data(text.utf8))
+  }
+
+  private static func end(_ text: String, _ status: Status) {
+    do {
+      try write("\(text)\n", to: status == .success ? .standardOutput : .standardError)
+    } catch {
+      exit(Status.failure.rawValue)
+    }
+    exit(status.rawValue)
   }
 
   @MainActor

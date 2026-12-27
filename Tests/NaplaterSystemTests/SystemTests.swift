@@ -188,10 +188,13 @@ struct SystemTests {
     #expect(clock.now.date > before.date)
   }
 
+  static var program: URL {
+    Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "naplater")
+  }
+
   private func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
     let process = Process()
-    process.executableURL = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent()
-      .appending(path: "naplater")
+    process.executableURL = Self.program
     process.arguments = arguments
     let pipe = Pipe()
     process.standardOutput = pipe

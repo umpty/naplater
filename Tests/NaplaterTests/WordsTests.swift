@@ -49,7 +49,7 @@ struct PreferencesTests {
     store.changed = { changes += 1 }
     let change = { (value: inout Preferences) in
       value.scope = .display
-      value.clickMinutes = 30
+      value.onMinutes = 30
       value.showsCountdown = false
       value.shortcut = Shortcut(keyCode: 45, character: "n", modifiers: [.command, .control])
       value.batteryLimit = 0
@@ -70,7 +70,7 @@ struct PreferencesTests {
     storage.values["scope"] = value
     #expect(PreferencesStore(defaults: storage).current == Preferences())
     let keys = [
-      "scope", "clickMinutes", "showsCountdown", "shortcut", "schedules", "onAdapter", "onBattery",
+      "scope", "onMinutes", "showsCountdown", "shortcut", "schedules", "onAdapter", "onBattery",
       "programs", "batteryLimit",
     ]
     for wrong in [value, -7, 1_000_000, Data([1, 2, 3]), [value: value]] as [Any] {

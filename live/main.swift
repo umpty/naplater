@@ -121,8 +121,8 @@ func picture(_ name: String) {
   run("/usr/sbin/screencapture", ["-x", out.appending(path: "\(name).png").path])
 }
 
-func openMenu() -> Bool {
-  click(.right)
+func openMenu(_ button: CGMouseButton = .right) -> Bool {
+  click(button)
   return waitFor(5) { !menuItems().isEmpty } != nil
 }
 
@@ -150,13 +150,14 @@ if !menuItems().isEmpty {
 wait(1)
 
 picture("off")
-click(.left)
+check("a click opens the menu", openMenu(.left))
+let row = menuItems().first { name($0) == "Turn On" }
+row.map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
 let time = waitFor(5) { isListed() }
-check("both are held", kinds() == both)
-check("a click keeps the Mac awake", time != nil, "\(Int(time ?? 0)) ms")
+check("Turn On keeps the Mac awake", time != nil && kinds() == both, "\(Int(time ?? 0)) ms")
 picture("on")
-click(.left)
-check("a second click ends it", waitFor(5) { listed().isEmpty } != nil)
+check("Turn Off is there", choose("Turn Off"))
+check("it ends it", waitFor(5) { listed().isEmpty } != nil)
 
 check("a click with the right button opens the menu", openMenu())
 wait(0.5)
@@ -266,14 +267,13 @@ restart(["programs": [Choice(id: "com.apple.TextEdit", name: "TextEdit")]])
 check("a program that does not run changes nothing", listed().isEmpty)
 open("TextEdit")
 check("a program that starts turns it on", waitFor(5) { kinds() == both } != nil)
-click(.left)
-check("a click ends it while the program runs", waitFor(5) { listed().isEmpty } != nil)
-click(.left)
-check("another click turns it on again", waitFor(5) { kinds() == both } != nil)
+check("Turn Off is chosen", choose("Turn Off"))
+check("it ends it while the program runs", waitFor(5) { listed().isEmpty } != nil)
+check("Turn On is chosen", choose("Turn On"))
+check("it is on again", waitFor(5) { kinds() == both } != nil)
 run("/usr/bin/pkill", ["-9", "-x", "TextEdit"])
 wait(2)
 check("the end of the program does not end what the user turned on", kinds() == both)
-click(.left)
 
 struct Hours: Encodable {
   let id = UUID()
@@ -297,6 +297,50 @@ check("a clock that is set ahead ends it", waitFor(5) { listed().isEmpty } != ni
 run("/usr/bin/sudo", ["sntp", "-sS", "time.apple.com"])
 check("the right time turns it on again", waitFor(10) { kinds() == both } != nil)
 
+// MARK: Commands
+
+let command = "/usr/local/bin/naplater"
+run("/usr/bin/sudo", ["mkdir", "-p", "/usr/local/bin"])
+run("/usr/bin/sudo", ["ln", "-sf", "/Applications/Naplater.app/Contents/MacOS/naplater", command])
+
+func ask(_ arguments: [String]) -> (status: Int32, output: String) {
+  let process = Process()
+  process.executableURL = URL(filePath: command)
+  process.arguments = arguments
+  let pipe = Pipe()
+  process.standardOutput = pipe
+  process.standardError = pipe
+  try? process.run()
+  let output = try? pipe.fileHandleForReading.readToEnd()
+  process.waitUntilExit()
+  return (process.terminationStatus, String(decoding: output ?? Data(), as: UTF8.self))
+}
+
+restart([:])
+let length = ask(["2h"])
+check("a command keeps it awake", length.status == 0 && kinds() == both, "\(length)")
+let end = ask(["until", "18:00"])
+check("until a time", end.status == 0 && end.output.contains("left"), "\(end)")
+let waited = Process()
+waited.executableURL = URL(filePath: "/bin/sleep")
+waited.arguments = ["600"]
+try waited.run()
+let process = ask(["while", "\(waited.processIdentifier)"])
+check("while a process runs", process.status == 0 && process.output.contains("sleep"), "\(process)")
+waited.terminate()
+check("it is off after the end of the process", waitFor(5) { listed().isEmpty } != nil)
+print(ask(["status"]).output)
+print(ask(["status", "--json"]).output)
+let off = ask(["off"])
+check("off", off.status == 0 && off.output == "Off\n" && listed().isEmpty, "\(off)")
+if let running = running() { kill(running.processIdentifier, SIGKILL) }
+_ = waitFor { running() == nil }
+check("a killed application is off", ask(["status"]).output.hasPrefix("Off\n"))
+let opened = ask(["15m"])
+check("a command opens the application", opened.status == 0 && kinds() == both, "\(opened)")
+let wrong = ask(["2hh"])
+check("a mistake is wrong usage", wrong.status == 2)
+
 // MARK: Shortcut and settings
 
 struct Keys: Encodable {
@@ -313,13 +357,12 @@ for isDown in [true, false] {
   wait(0.05)
 }
 check("the shortcut turns it on", waitFor(5) { kinds() == both } != nil)
-click(.left)
 check("the settings open", choose("Settings…"))
 wait(1)
 picture("settings")
 escape()
 
-click(.left)
+_ = choose("Turn On")
 check("it is on before the end of the program", waitFor(5) { !listed().isEmpty } != nil)
 if let running = running() { kill(running.processIdentifier, SIGKILL) }
 check("nothing is left when the program is killed", waitFor(5) { listed().isEmpty } != nil)

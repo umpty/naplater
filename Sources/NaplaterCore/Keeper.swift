@@ -101,7 +101,7 @@ package final class Keeper {
 
   package func toggle() {
     switch state {
-    case .off, .low: turnOn(store.current.clickLength)
+    case .off, .low: turnOn(store.current.onLength)
     case .awake, .unconfirmed: turnOff()
     }
   }

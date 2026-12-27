@@ -51,6 +51,35 @@ package final class Application {
     show()
   }
 
+  /// Does what the command asks, and says what became of it.
+  package func answer(_ request: Request) -> Report {
+    var problem: String?
+    switch request.wish {
+    case .report: keeper.settle()
+    case .off: keeper.turnOff()
+    case .endless: keeper.turnOn(.endless)
+    case .seconds(let count):
+      if 1...Command.longest ~= count {
+        keeper.turnOn(.seconds(count))
+      } else {
+        problem = "This is no length"
+      }
+    case .until(let date):
+      if 0...TimeInterval(Command.longest) ~= date.timeIntervalSince(keeper.date) {
+        keeper.turnOn(.until(date))
+      } else {
+        problem = "This is no time of the next year"
+      }
+    case .process(let process):
+      if let owner = host.programs.owner(of: process) {
+        keeper.turnOn(.program(Program(process: process, name: owner.name)))
+      } else {
+        problem = "There is no process \(process)"
+      }
+    }
+    return Report(keeper, scope: store.current.scope, problem: problem)
+  }
+
   private func showSettings() {
     settings.refresh()
     let window = settingsWindow ?? SettingsWindow(model: settings)

@@ -98,6 +98,7 @@ package struct Holder: Sendable, Equatable {
     case "photoanalysisd", "photolibraryd": "Photos"
     case "mds", "mds_stores", "mdworker_shared": "Spotlight"
     case "powerd": "macOS"
+    case "rcd": "Media Keys"
     case "kernel": "Device"
     default: nil
     }
@@ -109,7 +110,9 @@ package struct Holder: Sendable, Equatable {
     if assertion.name.lowercased().hasSuffix(".playback") { return "Sound" }
     if assertion.processName == "backupd" { return "Backup" }
     if assertion.processName == "caffeinate" { return caffeinate(assertion.details) }
-    for text in [assertion.reason, assertion.name] where isForPeople(text) { return text.shown }
+    for text in [assertion.reason, assertion.name] where isForPeople(text) {
+      return text.hasSuffix(".") ? String(text.dropLast()).shown : text.shown
+    }
     return nil
   }
 

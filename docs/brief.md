@@ -20,7 +20,7 @@ People who work on a Mac all day and sometimes leave it with something to finish
 | Tool | Used or read | Gets right | Gets wrong | We take |
 |---|---|---|---|---|
 | caffeinate, part of macOS | Used | Exact, ends with the program that it watches | Only in a terminal, no view of what is on | Waiting for a program to end |
-| KeepingYouAwake 1.6.8 (MIT) | Read, its public pages and issues | One click, known by many | No schedule, no shortcut and no list, all asked for by its users | The click |
+| KeepingYouAwake 1.6.8 (MIT) | Read, its public pages and issues | One click, known by many | No schedule, no shortcut and no list, all asked for by its users | One symbol that says it all |
 | Keepresso 1.31 (GPL) | Read, its public pages. No line of its code | Conditions of every kind, a command, a list of what keeps the Mac awake | A menu with 39 controls, next to fans, Wi-Fi and an administrator service | Nothing |
 | Amphetamine 5 and 6 (GPL since 6) | Read, its public pages and issues. No line of its code | Rules for everything | Version 6 asks for macOS 27. A schedule that starts on the wrong day where the week begins on Monday | That report, as a test |
 | DontSleep 1.0 (MIT) | Read, its public pages | Small, a command that a script can read | No conditions, no list | Nothing |
@@ -39,7 +39,7 @@ Swift, because it runs on macOS only and is built on IOKit and AppKit ([stack.md
 
 In this order, each a slice that works by itself:
 
-1. A click for on and off, durations, the Mac or its display, the countdown.
+1. A menu with on and off, durations, the Mac or its display, the countdown.
 2. Until a time, until a program quits, the list of what keeps the Mac awake, schedules, power, programs, a battery limit, a shortcut, opening at login.
 3. A command for the terminal.
 

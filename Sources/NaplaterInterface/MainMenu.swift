@@ -8,7 +8,6 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   private static let hours = 12
 
   package let menu = NSMenu()
-  package var closed: () -> Void = {}
   package var showSettings: () -> Void = {}
   package var showUntil: () -> Void = {}
   private let keeper: Keeper
@@ -47,7 +46,6 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     guard menu === self.menu else { return }
     following?.cancel()
     following = nil
-    closed()
   }
 
   package func follow() {

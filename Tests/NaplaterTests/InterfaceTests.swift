@@ -35,6 +35,17 @@ struct InterfaceTests {
     #expect(assertions.entries.isEmpty)
   }
 
+  @Test func openingAndClosingTheMenuChangesNothing() throws {
+    for isOn in [false, true] {
+      if isOn { try click("Turn On") }
+      let before = application.look
+      open()
+      application.menu.menuWillOpen(menu)
+      application.menu.menuDidClose(menu)
+      #expect(application.look == before)
+    }
+  }
+
   @Test func countsDownNextToTheIcon() throws {
     try click("2 Hours")
     #expect(application.look.title == "2h")
@@ -147,8 +158,8 @@ struct InterfaceTests {
     #expect(application.look == .init(face: .awake, title: ""))
   }
 
-  @Test func aClickLastsAsLongAsChosen() throws {
-    application.settings.update { $0.clickMinutes = 30 }
+  @Test func turnOnLastsAsLongAsChosen() throws {
+    application.settings.update { $0.onMinutes = 30 }
     try click("Turn On")
     #expect(application.keeper.timeLeft == 1800)
   }

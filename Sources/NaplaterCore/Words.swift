@@ -46,9 +46,10 @@ package enum Words {
 
   /// Why something else keeps the Mac awake, and since when.
   package static func holder(_ holder: Holder, now: Date) -> String {
-    let what = holder.reasons.isEmpty ? [holder.keepsDisplay ? "Display" : "Mac"] : holder.reasons
-    return (what + [holder.since.map { since($0, now: now) }].compactMap(\.self))
+    let what = holder.reasons.isEmpty && holder.keepsDisplay ? ["Display"] : holder.reasons
+    let text = (what + [holder.since.map { since($0, now: now) }].compactMap(\.self))
       .joined(separator: ", ")
+    return text.prefix(1).uppercased() + text.dropFirst()
   }
 
   package static func length(_ length: Length) -> String {

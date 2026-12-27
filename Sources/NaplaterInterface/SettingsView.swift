@@ -47,7 +47,7 @@ package struct SettingsView: View {
       }
     }
     SettingsSection {
-      menu("A click lasts", model.binding(\.clickMinutes), clickChoices) {
+      menu("Turn On lasts", model.binding(\.onMinutes), onChoices) {
         Words.length($0 == 0 ? .endless : .seconds($0 * 60))
       }
       SettingsRow("Countdown in menu bar") {
@@ -99,8 +99,8 @@ package struct SettingsView: View {
     }
   }
 
-  private var clickChoices: [Int] {
-    Set(Preferences.clickChoices + [model.preferences.clickMinutes]).subtracting([0]).sorted() + [0]
+  private var onChoices: [Int] {
+    Set(Preferences.onChoices + [model.preferences.onMinutes]).subtracting([0]).sorted() + [0]
   }
 
   private var batteryLimits: [Int] {
