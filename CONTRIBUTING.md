@@ -16,14 +16,22 @@ runs the lint, tests and audit of CI. `make fmt` formats. A change is ready when
 - make, curl, git, jq and openssl
 - `make setup` installs the remaining tools
 
+## Views
+
+The tests draw every window without showing it. To look at them:
+
+```sh
+mkdir -p /tmp/views && NAPLATER_PICTURES=/tmp/views swift test
+```
+
 ## Tests
 
 `make check` keeps the Mac awake for a few seconds, to compare with `pmset`. It shows nothing on the screen and changes no setting.
 
-`live/run.sh` installs the disk image and uses it with a real mouse. It takes over the screen, so it only runs on a worker of GitHub, in `live.yml`. Its pictures are an artifact of the run.
+`live/run.sh` installs the disk image and uses it with a real mouse. It takes over the screen and changes the clock, so it only runs on a worker of GitHub, in `live.yml`. Its pictures are an artifact of the run.
 
 ## Deviations
 
-- Coverage is 80 percent. The symbol in the menu bar and the start of the application are a thin shell that `make check` cannot run. The live tests cover it.
+- Coverage is 80 percent. The symbol in the menu bar, the real hot keys and the start of the application are a thin shell that `make check` cannot run. The live tests cover it.
 - There is no Xcode project and no App Sandbox. The reasons are in [docs/brief.md](docs/brief.md#deviations).
 - `.github/platforms` has macOS only, because everything here builds on its frameworks.

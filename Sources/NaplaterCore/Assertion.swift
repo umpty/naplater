@@ -11,6 +11,13 @@ package struct Assertion: Sendable, Equatable {
   package let process: Int32
   package let type: String
   package let name: String
+  /// The program that it is held for, when that is another one.
+  package var client: Int32?
+  package var processName = ""
+  package var details = ""
+  /// Written for people by the program that holds it.
+  package var reason = ""
+  package var resources: [String] = []
   package let started: Date?
   /// Seconds until macOS ends it by itself.
   package let timeLeft: TimeInterval?

@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import NaplaterCore
+import NaplaterInterface
 
 /// Keeps a list the way macOS does, and ends what has a limit when the time is there.
 @MainActor
@@ -9,6 +10,8 @@ final class FakeAssertions: Assertions {
   /// Leaves an entry in the list although it was let go of.
   var keepsReleased = false
   private(set) var least = Int.max
+  /// What other programs hold.
+  var others: [Assertion] = []
   private(set) var entries: [UInt32: (assertion: Assertion, limit: TimeInterval?)] = [:]
   private var last: UInt32 = 0
 
@@ -17,7 +20,7 @@ final class FakeAssertions: Assertions {
   {
     if refuses.contains(kind) { throw AssertionRefused(code: -1) }
     last += 1
-    entries[last] = (Assertion(id: last, process: 1, type: kind.rawValue, name: name), limit)
+    entries[last] = (Assertion(id: last, process: getpid(), type: kind.rawValue, name: name), limit)
     return last
   }
 
@@ -26,7 +29,7 @@ final class FakeAssertions: Assertions {
     least = min(least, entries.count)
   }
 
-  func list() -> [Assertion]? { answers ? entries.values.map(\.assertion) : nil }
+  func list() -> [Assertion]? { answers ? entries.values.map(\.assertion) + others : nil }
 
   func forgetAll() { entries = [:] }
   var kinds: Set<String> { Set(entries.values.map(\.assertion.type)) }
@@ -62,4 +65,101 @@ final class FakeStorage: PreferencesStorage {
   var values: [String: Any] = [:]
   func object(forKey key: String) -> Any? { values[key] }
   func set(_ value: Any?, forKey key: String) { values[key] = value }
+}
+
+@MainActor
+final class FakeSurroundings: Surroundings {
+  var changed: () -> Void = {}
+  var power: Power? { didSet { changed() } }
+  var running: Set<String> = [] { didSet { changed() } }
+  private(set) var watched: Int32?
+  private var ended: @MainActor () -> Void = {}
+
+  func watch(_ process: Int32?, ended: @escaping @MainActor () -> Void) {
+    watched = process
+    self.ended = ended
+  }
+
+  func end() {
+    watched = nil
+    ended()
+  }
+}
+
+@MainActor
+final class FakePrograms: Programs {
+  var open: [ProgramInfo] = []
+  var owners: [Int32: Owner] = [:]
+  var chosen: ProgramChoice?
+  private(set) var shown: [String] = []
+
+  func owner(of process: Int32) -> Owner? { owners[process] }
+  func icon(at path: String) -> NSImage? { NSImage(named: NSImage.applicationIconName) }
+  func icon(of identifier: String) -> NSImage? { icon(at: identifier) }
+  func show(_ path: String) { shown.append(path) }
+  func choose() async -> ProgramChoice? { chosen }
+}
+
+@MainActor
+final class FakeHotKeys: HotKeys {
+  var changed: () -> Void = {}
+  var problem: ShortcutProblem?
+  private(set) var actions: [Shortcut: @MainActor () -> Void] = [:]
+
+  func register(_ shortcut: Shortcut, action: @escaping @MainActor () -> Void)
+    -> Result<HotKeyRegistration, ShortcutProblem>
+  {
+    if let problem { return .failure(problem) }
+    actions[shortcut] = action
+    return .success(HotKeyRegistration { [weak self] in self?.actions[shortcut] = nil })
+  }
+
+  private(set) var listening: Shortcut.Modifiers?
+  private(set) var heard: (@MainActor (UInt16, ShortcutProblem?) -> Void)?
+
+  func listen(
+    with modifiers: Shortcut.Modifiers,
+    heard: @escaping @MainActor (UInt16, ShortcutProblem?) -> Void
+  ) -> HotKeyRegistration {
+    listening = modifiers
+    self.heard = heard
+    return HotKeyRegistration { [weak self] in
+      self?.listening = nil
+      self?.heard = nil
+    }
+  }
+}
+
+@MainActor
+final class FakeLogin: LoginItem {
+  struct Refusal: Error {}
+  var isEnabled = false
+  var refuses = false
+  /// Says yes and does nothing.
+  var ignores = false
+
+  func setEnabled(_ enabled: Bool) throws {
+    if refuses { throw Refusal() }
+    if !ignores { isEnabled = enabled }
+  }
+}
+
+/// The whole application on made surroundings.
+@MainActor
+struct Stage {
+  let assertions = FakeAssertions()
+  let clock = FakeClock()
+  let around = FakeSurroundings()
+  let programs = FakePrograms()
+  let hotKeys = FakeHotKeys()
+  let login = FakeLogin()
+  let storage = FakeStorage()
+
+  func application(present: @escaping (NSWindow) -> Void = { _ in }) -> Application {
+    var host = Host(
+      assertions: assertions, clock: clock, around: around, programs: programs, hotKeys: hotKeys,
+      login: login, defaults: storage, character: { _ in "n" })
+    host.present = present
+    return Application(host)
+  }
 }

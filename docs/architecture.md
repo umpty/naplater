@@ -2,22 +2,22 @@
 
 ## Context
 
-Naplater is a menu bar application. It talks to the power management of macOS through IOKit, which keeps a list of everything that prevents sleep, and to the clocks of the Mac. It opens no network connection. The live tests look for one.
+Naplater is a menu bar application. It talks to the power management of macOS through IOKit, which keeps a list of everything that prevents sleep, to the clocks and the battery of the Mac, and to the list of applications that run. It opens no network connection. The live tests look for one.
 
 ## Components
 
 | Component | Responsible for | May depend on |
 |---|---|---|
-| `NaplaterCore` | Values and rules: what stays awake, for how long, the words for it, preferences. `Keeper` asks for assertions and reads back what became of them. No windows | Foundation |
-| `NaplaterInterface` | The menu, the face, and `Application`, which connects the parts | `NaplaterCore`, AppKit |
-| `NaplaterSystem` | The real assertions and clocks | `NaplaterCore`, `NaplaterInterface`, IOKit |
+| `NaplaterCore` | Values and rules: `Schedule`, `Triggers`, `Rules`, which decides between them, the user and the battery, `Holder`, which puts the list of macOS into words, and preferences. `Keeper` asks for assertions and reads back what became of them. No windows and nothing of macOS | Foundation |
+| `NaplaterInterface` | The menu, the settings, the face, the shortcut, and `Application`, which connects the parts. Reaches the system only through the protocols in `Platform.swift` and the core | `NaplaterCore`, AppKit, SwiftUI |
+| `NaplaterSystem` | The real assertions, clocks, battery, programs, hot keys and login item | `NaplaterCore`, `NaplaterInterface`, IOKit, Carbon |
 | `NaplaterApp` | The symbol in the menu bar, and the start | All |
 
 The core reaches the system only through protocols, so every rule is tested with a list and a clock made for it.
 
 ## Concurrency
 
-The main actor owns all state. Waiting is a task that sleeps until a moment, and only one is planned at a time. Nothing polls: the program runs when a planned moment comes, when somebody uses it, or when macOS tells that the clock was changed or the Mac woke up. While the menu is open, it follows the time.
+The main actor owns all state. Waiting is a task that sleeps until a moment, and only one is planned at a time. Nothing polls: the program runs when a planned moment comes, when somebody uses it, or when macOS tells that the clock, the time zone, the battery or the list of applications changed, that a process ended, or that the Mac woke up. macOS does not tell when somebody else starts or ends to keep it awake, so the list is read again each second while the menu is open, and only then.
 
 ## Data
 
@@ -35,6 +35,12 @@ Whether the Mac is kept awake is never stored. After a restart it is off.
 
 **The end.** The planned moment comes, the assertions are let go of, and the list is read again. macOS ends them at the same moment by itself, also when the program hangs. When the program is killed, macOS removes them at once.
 
+**Who decides.** `Rules` gets the facts and keeps what the user did last. The user comes before every trigger, and the battery limit before both, unless the user turned it on when the battery was low already. Turning it off, or choosing an end, makes the triggers that are on at that moment quiet until each of them was off by itself. A trigger that starts later still counts.
+
+**A schedule.** Its hours are put on the days of the calendar from yesterday to next week, so that summer time and time zones are those of the calendar. What touches is one span. The next start or end is the next planned moment.
+
+**The list.** Entries that keep neither the Mac nor its display awake are left out. An entry that is held for another program, such as sound, counts for that program, and a helper for the application that it lies in. Parts of macOS get the names people know. The display that is on because somebody uses the Mac is one line at the end.
+
 **The clock is changed, or the Mac wakes up.** The end is compared again with both clocks, and macOS gets a new limit when that differs by more than a second.
 
 ## Threats
@@ -43,6 +49,7 @@ Whether the Mac is kept awake is never stored. After a restart it is off.
 |---|---|---|---|---|
 | The battery | The end of a session | The program may hang or be killed | The Mac stays awake for ever | The limit is part of the assertion, and an assertion ends with its program |
 | The trust in what is shown | The list of macOS | Every program can add to it | Entries that cannot be read, or none at all | Each entry is read on its own. No answer counts as not confirmed |
+| The person who reads the list | The names in it | Every program chooses its own | Line breaks, invisible or reversing characters, endless names | They are taken out, and a name is cut at 48 characters |
 | The application | Preferences on disk | Another program of the same user | Values that make it fail | Each value is checked on its own and falls back |
 
 Out of scope: a program that already runs as the same user, which can keep the Mac awake or put it to sleep by itself.
@@ -53,11 +60,11 @@ macOS 15, 26 and 27, on Apple silicon and Intel. The live tests run on Apple sil
 
 | Budget | Target | Measured by |
 |---|---|---|
-| From click to awake according to `pmset` | under 200 ms | `live/main.swift` |
+| From click to awake in the list of macOS | under 200 ms | `live/main.swift` |
 | Processor when idle for 60 s | under 0.05 s | `live/run.sh` |
 | Memory | under 40 MB | `live/run.sh` |
 | Disk image | under 2 MB | `make bundle` |
 
 ## Design tokens
 
-The menu is one of the system, so its sizes and colours are too. `Sources/NaplaterInterface/Face.swift` has the sizes of the face.
+The menu is one of the system, so its sizes and colours are too. `Sources/NaplaterInterface/Theme.swift` has those of the settings, and `Face.swift` those of the face.

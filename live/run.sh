@@ -27,6 +27,7 @@ for look in light dark; do
     sleep 2
   fi
   mkdir -p "$out/$look"
+  defaults delete io.github.umpty.naplater 2> /dev/null || true
   open /Applications/Naplater.app
   "$RUNNER_TEMP/driver" "$out/$look" | tee "$out/$look/result.txt" || status=1
 done

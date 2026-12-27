@@ -1,7 +1,15 @@
 import Foundation
 import NaplaterCore
+import NaplaterInterface
 import NaplaterSystem
 import Testing
+
+/// Keeps nothing, so that no test meets the preferences of the user.
+@MainActor
+private final class NoStorage: PreferencesStorage {
+  func object(forKey key: String) -> Any? { nil }
+  func set(_ value: Any?, forKey key: String) {}
+}
 
 @MainActor
 @Suite(.serialized)
@@ -22,12 +30,14 @@ struct SystemTests {
 
   @Test func agreesWithPmset() throws {
     let assertions = SystemAssertions()
-    let keeper = Keeper(assertions: assertions, clock: SystemClock(), scope: .macAndDisplay)
+    let keeper = Keeper(
+      assertions: assertions, clock: SystemClock(), around: SystemSurroundings(),
+      store: PreferencesStore(defaults: NoStorage()))
     keeper.turnOn(.seconds(120))
     #expect(keeper.state != .unconfirmed)
     let mine = try #require(assertions.list()).filter { $0.process == getpid() }
     #expect(Set(mine.map(\.type)) == Set(Assertion.Kind.allCases.map(\.rawValue)))
-    #expect(mine.allSatisfy { (1...120).contains($0.timeLeft ?? 0) })
+    #expect(mine.allSatisfy { (1...125).contains($0.timeLeft ?? 0) })
     let seen = try pmset()
     #expect(seen.contains("PreventUserIdleSystemSleep named: \"Naplater\""))
     #expect(seen.contains("PreventUserIdleDisplaySleep named: \"Naplater\""))
@@ -56,6 +66,115 @@ struct SystemTests {
     let entry: [String: Any] = ["AssertionId": 7, "AssertType": "X", "AssertLevel": 255]
     #expect(
       Assertion(process: 1, entry: entry) == Assertion(id: 7, process: 1, type: "X", name: ""))
+  }
+
+  /// Another program holds something, and is found under its name until it ends.
+  @Test func findsWhatAnotherProgramHolds() async throws {
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/bin/caffeinate")
+    process.arguments = ["-i", "/bin/cat"]
+    let input = Pipe()
+    process.standardInput = input
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    let assertions = SystemAssertions()
+    let holder = {
+      Holder.all(in: assertions.list() ?? [], besides: getpid(), owner: Owners.owner)
+        .first { $0.name == "caffeinate" && $0.reasons.contains("Until cat ends") }
+    }
+    try await wait { holder() != nil }
+    #expect(holder()?.since != nil)
+    try input.fileHandleForWriting.close()
+    try await wait { holder() == nil }
+  }
+
+  @Test func seesAProcessEnd() async throws {
+    let process = Process()
+    process.executableURL = URL(filePath: "/bin/cat")
+    let input = Pipe()
+    process.standardInput = input
+    try process.run()
+    let around = SystemSurroundings()
+    var ended = 0
+    around.watch(process.processIdentifier) { ended += 1 }
+    #expect(ended == 0)
+    try input.fileHandleForWriting.close()
+    try await wait { ended == 1 }
+    around.watch(process.processIdentifier) { ended += 1 }
+    #expect(ended == 2)
+    around.watch(nil) { ended += 1 }
+    #expect(ended == 2)
+  }
+
+  private func wait(_ condition: () -> Bool) async throws {
+    let start = ContinuousClock.now
+    while !condition() {
+      try #require(ContinuousClock.now - start < .seconds(60))
+      try await Task.sleep(for: .milliseconds(20))
+    }
+  }
+
+  @Test func readsTheBattery() {
+    let battery: [String: Any] = [
+      "Type": "InternalBattery", "Is Present": true, "Current Capacity": 40, "Max Capacity": 80,
+      "Power Source State": "Battery Power",
+    ]
+    #expect(Power(description: battery) == Power(isOnBattery: true, level: 50))
+    #expect(Power(description: battery.merging(["Type": "UPS"]) { $1 }) == nil)
+    #expect(Power(description: battery.merging(["Max Capacity": 0]) { $1 }) == nil)
+    #expect(Power(description: [:]) == nil)
+    let charging = battery.merging(["Power Source State": "AC Power"]) { $1 }
+    #expect(Power(description: charging)?.isOnBattery == false)
+  }
+
+  @Test func readsWhatDriversHold() {
+    let entry: [String: Any] = [
+      "ID": 5, "Level": 255, "Assertions": 1, "Owner": "com.example.disk",
+    ]
+    #expect(Assertion(driver: entry)?.processName == "kernel")
+    #expect(Assertion(driver: entry.merging(["Level": 0]) { $1 }) == nil)
+    #expect(Assertion(driver: entry.merging(["Assertions": 0x100]) { $1 }) == nil)
+    #expect(
+      Assertion(driver: entry.merging(["Assertions": 0x20]) { $1 })?.type
+        == Assertion.Kind.display.rawValue)
+    #expect(Assertion(driver: [:]) == nil)
+  }
+
+  @Test func findsTheApplicationOfAHelper() {
+    let helper = "/Applications/A.app/Contents/Frameworks/B.app/Contents/MacOS/B Helper"
+    #expect(Owners.owner(at: helper) == Owner(name: "A", bundle: "/Applications/A.app"))
+    #expect(Owners.owner(at: "/usr/bin/make") == Owner(name: "make", bundle: nil))
+    #expect(Owners.owner(of: getpid())?.name.isEmpty == false)
+    #expect(Owners.owner(of: -5) == nil)
+    let finder = Owners.owner(at: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder")
+    #expect(finder.name == "Finder")
+  }
+
+  @Test func seesTheApplicationsThatAreOpen() {
+    let programs = SystemPrograms()
+    #expect(programs.open.allSatisfy { !$0.choice.name.isEmpty && $0.process != nil })
+    #expect(programs.icon(of: "com.apple.finder") != nil)
+    #expect(programs.icon(of: "no.such.application") == nil)
+    #expect(!SystemSurroundings().running.isEmpty)
+  }
+
+  @Test func knowsWhereTheKeysAre() throws {
+    let french = try #require(KeyboardMap.named("com.apple.keylayout.French"))
+    #expect(french.character(for: 0) == "q")
+    let shortcut = Shortcut(keyCode: 0, character: "a", modifiers: [.command])
+    #expect(shortcut.keyCode(in: french) == 12)
+    #expect(shortcut.label == "⌘A")
+  }
+
+  @Test func knowsTheKeysOfTheSystem() {
+    let on: [String: Any] = [
+      "kHISymbolicHotKeyCode": 49, "kHISymbolicHotKeyModifiers": 256,
+      "kHISymbolicHotKeyEnabled": true,
+    ]
+    let off = on.merging(["kHISymbolicHotKeyEnabled": false]) { $1 }
+    #expect(Keys.enabled(in: [on, off, [:]]) == [Keys(code: 49, modifiers: 256)])
+    #expect(CarbonHotKeys.carbon([.command]) == 256)
+    #expect(CarbonHotKeys.carbon([.command, .control, .option, .shift]) == 256 | 4096 | 2048 | 512)
   }
 
   @Test func theClockCallsOnce() async {

@@ -5,14 +5,12 @@ import Testing
 
 @MainActor
 struct InterfaceTests {
-  let assertions = FakeAssertions()
-  let clock = FakeClock()
-  let storage = FakeStorage()
+  let stage = Stage()
   let application: Application
+  private var assertions: FakeAssertions { stage.assertions }
+  private var clock: FakeClock { stage.clock }
 
-  init() {
-    application = Application(assertions: assertions, clock: clock, defaults: storage)
-  }
+  init() { application = stage.application() }
 
   private var menu: NSMenu { application.menu.menu }
 
@@ -61,7 +59,7 @@ struct InterfaceTests {
     #expect(application.keeper.timeLeft == 3600)
     open()
     #expect(menu.items.filter { $0.state == .on }.map(\.title) == ["Display"])
-    #expect(storage.values["scope"] as? String == "display")
+    #expect(stage.storage.values["scope"] as? String == "display")
   }
 
   @Test func saysWhenTheSystemRefuses() throws {
@@ -77,5 +75,145 @@ struct InterfaceTests {
     }
     #expect(pictures[0] != pictures[1])
     #expect(Face.allCases.allSatisfy { $0.image.isTemplate })
+  }
+
+  @Test func offersTheNextHours() throws {
+    open()
+    let until = try #require(menu.items.first { $0.title == "Until" }?.submenu)
+    #expect(until.items.count == 14)
+    let first = try #require(until.items.first)
+    let action = try #require(first.action)
+    #expect(NSApplication.shared.sendAction(action, to: first.target, from: first))
+    let left = try #require(application.keeper.timeLeft)
+    #expect((1...3600).contains(left))
+  }
+
+  @Test func staysUntilAnApplicationQuits() throws {
+    stage.programs.open = [
+      ProgramInfo(process: 9, choice: ProgramChoice(id: "x.y", name: "Xcode"), icon: nil)
+    ]
+    open()
+    let item = try #require(
+      menu.items.first { $0.title == "Until Quit" }?.submenu?.items.first)
+    let action = try #require(item.action)
+    #expect(item.title == "Xcode")
+    #expect(NSApplication.shared.sendAction(action, to: item.target, from: item))
+    #expect(stage.around.watched == 9)
+  }
+
+  @Test func listsWhatElseHolds() throws {
+    open()
+    #expect(menu.items.contains { $0.title == "Nothing" && !$0.isEnabled })
+    stage.programs.owners[5] = Owner(name: "Music", bundle: "/Applications/Music.app")
+    var music = Assertion(
+      id: 900, process: 4, type: Assertion.Kind.system.rawValue, name: "context",
+      started: clock.now.date)
+    music.client = 5
+    music.resources = ["audio-out", "speaker"]
+    stage.assertions.others = [music]
+    application.menu.follow()
+    let item = try #require(menu.items.first { $0.title == "Music" })
+    #expect(item.subtitle == "Sound, since \(Words.time(clock.now.date))")
+    #expect(item.image != nil)
+    try click("Music")
+    #expect(stage.programs.shown == ["/Applications/Music.app"])
+    stage.assertions.others = []
+    application.menu.follow()
+    #expect(!menu.items.contains { $0.title == "Music" })
+    stage.assertions.answers = false
+    application.menu.follow()
+    #expect(menu.items.contains { $0.title == "No answer from macOS" })
+  }
+
+  @Test func neverListsItself() throws {
+    try click("Turn On")
+    open()
+    #expect(menu.items.contains { $0.title == "Nothing" })
+  }
+
+  @Test func saysThatTheBatteryIsLow() throws {
+    stage.around.power = Power(isOnBattery: true, level: 50)
+    try click("Turn On")
+    stage.around.power?.level = 5
+    #expect(application.look == .init(face: .asleep, title: ""))
+    open()
+    #expect(menu.items[0].title == "Turn On")
+    #expect(menu.items[0].subtitle == "Battery is low")
+  }
+
+  @Test func hidesTheCountdown() throws {
+    application.settings.update { $0.showsCountdown = false }
+    try click("1 Hour")
+    #expect(application.look == .init(face: .awake, title: ""))
+  }
+
+  @Test func aClickLastsAsLongAsChosen() throws {
+    application.settings.update { $0.clickMinutes = 30 }
+    try click("Turn On")
+    #expect(application.keeper.timeLeft == 1800)
+  }
+
+  @Test func theShortcutSwitches() throws {
+    let shortcut = Shortcut(keyCode: 45, character: "n", modifiers: [.command, .control])
+    application.start()
+    application.settings.setShortcut(shortcut)
+    #expect(application.settings.shortcutProblem == nil)
+    let press = try #require(stage.hotKeys.actions[shortcut])
+    press()
+    #expect(application.look.face == .awake)
+    open()
+    #expect(menu.items[0].keyEquivalent == "n")
+    application.settings.setShortcut(nil)
+    #expect(stage.hotKeys.actions.isEmpty)
+  }
+
+  @Test func keepsTheShortcutWhenTheNewOneIsTaken() {
+    let first = Shortcut(keyCode: 45, character: "n", modifiers: [.command, .control])
+    let second = Shortcut(keyCode: 46, character: "m", modifiers: [.command])
+    application.settings.setShortcut(first)
+    stage.hotKeys.problem = .usedByApplication
+    application.settings.setShortcut(second)
+    #expect(application.settings.preferences.shortcut == first)
+    #expect(application.settings.shortcutProblem == "⌘M used by another application")
+  }
+
+  @Test func saysWhenLoginIsRefused() {
+    let settings = application.settings
+    settings.setOpensAtLogin(true)
+    #expect(settings.opensAtLogin && settings.loginProblem == nil)
+    stage.login.ignores = true
+    settings.setOpensAtLogin(false)
+    #expect(settings.opensAtLogin && settings.loginProblem != nil)
+    stage.login.refuses = true
+    settings.setOpensAtLogin(false)
+    #expect(settings.loginProblem == "Not allowed by macOS")
+  }
+
+  @Test func changesSchedulesAndPrograms() async {
+    let settings = application.settings
+    settings.addSchedule()
+    let schedule = settings.preferences.triggers.schedules[0]
+    settings.change(schedule) { $0.days = [1] }
+    #expect(settings.preferences.triggers.schedules[0].days == [1])
+    settings.remove(schedule)
+    #expect(settings.preferences.triggers.schedules.isEmpty)
+    let program = ProgramChoice(id: "x.y", name: "X")
+    stage.programs.chosen = program
+    await settings.addOther()
+    await settings.addOther()
+    #expect(settings.preferences.triggers.programs == [program])
+    settings.remove(program)
+    #expect(settings.preferences.triggers.programs.isEmpty)
+  }
+
+  @Test func theNextTimeIsTodayOrTomorrow() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "Europe/Amsterdam"))
+    let now = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 6, day: 1, hour: 18, minute: 30)))
+    let later = UntilView.next(now + 60, after: now, calendar)
+    #expect(later.timeIntervalSince(now) == 60)
+    let earlier = UntilView.next(now - 60, after: now, calendar)
+    #expect(earlier.timeIntervalSince(now) == 86_340)
   }
 }

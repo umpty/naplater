@@ -26,11 +26,24 @@ package final class SystemAssertions: Assertions {
     // SAFETY: the call hands over one reference to the dictionary, which is taken here.
     guard unsafe IOPMCopyAssertionsByProcess(&answer) == kIOReturnSuccess else { return nil }
     guard let answer = unsafe answer?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else {
-      return []
+      return drivers()
     }
     return answer.flatMap { process, entries in
       entries.compactMap { Assertion(process: process.int32Value, entry: $0) }
-    }
+    } + drivers()
+  }
+
+  /// What the drivers in the kernel hold, which is in a list of its own.
+  private func drivers() -> [Assertion] {
+    // SAFETY: the name ends with a zero, and the description of the service is used up by the call.
+    let root = unsafe IOServiceGetMatchingService(
+      kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+    guard root != IO_OBJECT_NULL else { return [] }
+    defer { IOObjectRelease(root) }
+    // SAFETY: the call hands over one reference to the list, which is taken here.
+    let entries = unsafe IORegistryEntryCreateCFProperty(
+      root, "DriverPMAssertionsDetailed" as CFString, nil, 0)?.takeRetainedValue()
+    return (entries as? [[String: Any]] ?? []).compactMap(Assertion.init(driver:))
   }
 }
 
@@ -39,6 +52,31 @@ extension Assertion {
     static let id = "AssertionId"
     static let started = "AssertStartWhen"
     static let timeLeft = "AssertTimeoutTimeLeft"
+    static let client = "AssertionOnBehalfOfPID"
+    static let process = "Process Name"
+    static let resources = "ResourcesUsed"
+  }
+
+  private enum DriverKey {
+    static let id = "ID"
+    static let level = "Level"
+    static let kinds = "Assertions"
+    static let owner = "Owner"
+    static let system = 0x01
+    static let display = 0x20
+  }
+
+  /// Nothing when it is switched off, or concerns neither the Mac nor its display.
+  package init?(driver entry: [String: Any]) {
+    guard let id = (entry[DriverKey.id] as? NSNumber)?.uint32Value,
+      let level = (entry[DriverKey.level] as? NSNumber)?.intValue, level != 0,
+      let kinds = (entry[DriverKey.kinds] as? NSNumber)?.intValue,
+      kinds & (DriverKey.system | DriverKey.display) != 0
+    else { return nil }
+    let kind: Kind = kinds & DriverKey.display != 0 ? .display : .system
+    self.init(
+      id: id, process: 0, type: kind.rawValue, name: entry[DriverKey.owner] as? String ?? "")
+    processName = "kernel"
   }
 
   /// Nothing when the entry is switched off, or is not what this version knows.
@@ -52,5 +90,10 @@ extension Assertion {
       name: entry[kIOPMAssertionNameKey] as? String ?? "",
       started: entry[Key.started] as? Date,
       timeLeft: (entry[Key.timeLeft] as? NSNumber)?.doubleValue)
+    client = (entry[Key.client] as? NSNumber)?.int32Value
+    processName = entry[Key.process] as? String ?? ""
+    details = entry[kIOPMAssertionDetailsKey] as? String ?? ""
+    reason = entry[kIOPMAssertionHumanReadableReasonKey] as? String ?? ""
+    resources = entry[Key.resources] as? [String] ?? []
   }
 }

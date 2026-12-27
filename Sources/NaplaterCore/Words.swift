@@ -19,10 +19,43 @@ package enum Words {
     return max(1, rest == 0 ? TimeInterval(minute) : rest)
   }
 
+  package static func time(_ date: Date) -> String {
+    date.formatted(date: .omitted, time: .shortened)
+  }
+
+  /// How things are, in one line. Nothing when it is simply off.
+  @MainActor
+  package static func state(of keeper: Keeper) -> String? {
+    switch keeper.state {
+    case .off: return nil
+    case .low: return "Battery is low"
+    case .unconfirmed: return "Not confirmed by macOS"
+    case .awake(.program(let program), _): return "Until \(program.name.shown) quits"
+    case .awake(_, let words):
+      guard let left = keeper.timeLeft, let end = keeper.endDate else { return words ?? "Awake" }
+      return "\(words.map { "\($0), until" } ?? "Until") \(time(end)), \(countdown(left)) left"
+    }
+  }
+
+  /// When something began: the time today, with the day before that.
+  package static func since(_ start: Date, now: Date, _ calendar: Calendar = .current) -> String {
+    calendar.isDate(start, inSameDayAs: now)
+      ? "since \(time(start))"
+      : "since \(start.formatted(.dateTime.day().month().hour().minute()))"
+  }
+
+  /// Why something else keeps the Mac awake, and since when.
+  package static func holder(_ holder: Holder, now: Date) -> String {
+    let what = holder.reasons.isEmpty ? [holder.keepsDisplay ? "Display" : "Mac"] : holder.reasons
+    return (what + [holder.since.map { since($0, now: now) }].compactMap(\.self))
+      .joined(separator: ", ")
+  }
+
   package static func length(_ length: Length) -> String {
     switch length {
     case .endless: return "Without End"
-    case .until: return "Until"
+    case .until(let date): return "Until \(time(date))"
+    case .program(let program): return "Until \(program.name.shown) Quits"
     case .seconds(let seconds):
       let minutes = seconds / minute
       if minutes < hour { return "\(minutes) Minutes" }
