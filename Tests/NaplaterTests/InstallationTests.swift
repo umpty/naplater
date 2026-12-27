@@ -2,8 +2,8 @@ import NaplaterCore
 import Testing
 
 struct InstallationTests {
-  private func image(_ places: String..., isWriteable: Bool = false) -> MountedImage {
-    MountedImage(isWriteable: isWriteable, places: places)
+  private func image(_ places: String..., isWritable: Bool = false) -> MountedImage {
+    MountedImage(isWritable: isWritable, places: places)
   }
 
   @Test func ejectsOnlyItsOwnImages() {
@@ -11,7 +11,7 @@ struct InstallationTests {
       image("/Volumes/naplater"), image("/Volumes/Naplater 2"), image("/Volumes/naplater 13"),
       image("/Volumes/naplater backup"), image("/Volumes/other"), image("/Volumes/my naplater"),
       image("/Volumes/naplater/x"), image("/private/tmp/naplater"), image(),
-      image("/Volumes/naplater", isWriteable: true),
+      image("/Volumes/naplater", isWritable: true),
     ]
     #expect(
       Installation(bundle: "/Applications/naplater.app", images: images)

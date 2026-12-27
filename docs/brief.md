@@ -29,9 +29,11 @@ The two that were used ran on a worker with macOS 26, one after the other, each 
 
 | | On the disk | Memory | Processor in 90 s, off and on |
 |---|---|---|---|
-| naplater | 0.7 MB | 9 MB | 0.00 s, 0.00 s |
+| naplater, its first slice | 0.7 MB | 9 MB | 0.00 s, 0.00 s |
 | KeepingYouAwake | 7.6 MB | 10 to 11 MB, and `caffeinate` next to it | 0.00 s, 0.00 s |
 | Keepresso | 42 MB | 29 to 30 MB | 0.08 s, 0.08 s |
+
+With everything in it, naplater is 3.4 MB on the disk and takes 12 MB of memory in a virtual Mac with macOS 27.3, and still less than 0.01 s in 60 s.
 
 ## What makes this one worth using
 

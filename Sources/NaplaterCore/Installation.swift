@@ -2,17 +2,17 @@ import Foundation
 
 /// A disk image that is mounted.
 package struct MountedImage: Sendable, Equatable {
-  package let isWriteable: Bool
+  package let isWritable: Bool
   package let places: [String]
 
-  package init(isWriteable: Bool, places: [String]) {
-    self.isWriteable = isWriteable
+  package init(isWritable: Bool, places: [String]) {
+    self.isWritable = isWritable
     self.places = places
   }
 
   /// macOS adds a number when there is a volume of the same name.
   fileprivate var isOurs: Bool {
-    !isWriteable
+    !isWritable
       && places.contains { $0.lowercased().wholeMatch(of: /\/volumes\/naplater( \d+)?/) != nil }
   }
 }

@@ -72,15 +72,14 @@ package final class SettingsModel {
   /// Why the shortcut does not work, or why the one just typed was not taken.
   package var shortcutProblem: String? { refusal ?? key.problem?.label }
 
+  /// The switch shows what macOS says after it, whatever the call answered.
   package func setOpensAtLogin(_ isOn: Bool) {
-    do {
-      try login.setEnabled(isOn)
-      loginProblem = nil
-    } catch {
-      loginProblem = "Not allowed by macOS"
-    }
+    try? login.setEnabled(isOn)
     opensAtLogin = login.isEnabled
-    if loginProblem == nil, opensAtLogin != isOn { loginProblem = "Not allowed by macOS" }
+    loginProblem =
+      if opensAtLogin == isOn { nil } else if login.needsApproval {
+        "Allow it in System Settings, Login Items"
+      } else { "Refused by macOS" }
   }
 
   package func addSchedule() {

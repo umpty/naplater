@@ -190,6 +190,7 @@ final class FakeHotKeys: HotKeys {
 final class FakeLogin: LoginItem {
   struct Refusal: Error {}
   var isEnabled = false
+  var needsApproval = false
   var refuses = false
   /// Says yes and does nothing.
   var ignores = false

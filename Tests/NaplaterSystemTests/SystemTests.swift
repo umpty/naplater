@@ -154,8 +154,8 @@ struct SystemTests {
       """
     #expect(
       DiskImages.images(in: Data(answer.utf8)) == [
-        MountedImage(isWriteable: false, places: ["/Volumes/naplater"]),
-        MountedImage(isWriteable: true, places: []),
+        MountedImage(isWritable: false, places: ["/Volumes/naplater"]),
+        MountedImage(isWritable: true, places: []),
       ])
     #expect(DiskImages.images(in: Data("nonsense".utf8)).isEmpty)
     await DiskImages.eject([])

@@ -81,7 +81,7 @@ macOS 15, 26 and 27, on Apple silicon and Intel. The live tests run on Apple sil
 
 | Budget | Target | Measured by |
 |---|---|---|
-| From choosing to awake in the list of macOS | under 200 ms | `live/main.swift` |
+| From choosing in the menu to awake in the list of macOS, most of it the menu that closes | under 500 ms | `live/main.swift` |
 | Processor when idle for 60 s | under 0.05 s | `live/run.sh` |
 | Memory | under 40 MB | `live/run.sh` |
 | Disk image | under 3 MB | `make bundle` |

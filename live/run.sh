@@ -22,6 +22,13 @@ lipo -archs /Applications/naplater.app/Contents/MacOS/naplater
 du -sh /Applications/naplater.app
 swiftc -swift-version 5 -suppress-warnings live/main.swift -o "$RUNNER_TEMP/driver"
 
+# The first picture can make the system ask whether pictures are allowed, over everything else. A person clicks Allow.
+screencapture -x "$out/first.png"
+sleep 3
+osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' || true
+sleep 1
+screencapture -x "$out/first.png"
+
 status=0
 mkdir -p "$out/images"
 "$RUNNER_TEMP/driver" "$out/images" "$image" | tee "$out/images/result.txt" || status=1

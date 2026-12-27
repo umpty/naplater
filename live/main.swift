@@ -126,10 +126,15 @@ func openMenu(_ button: CGMouseButton = .right) -> Bool {
   return waitFor(5) { !menuItems().isEmpty } != nil
 }
 
+/// The name of a line in a menu has the words below it too, after a comma.
+func isNamed(_ element: AXUIElement, _ label: String) -> Bool {
+  name(element) == label || name(element).hasPrefix("\(label), ")
+}
+
 func choose(_ label: String) -> Bool {
   guard openMenu() else { return false }
   guard
-    let item = menuItems().first(where: { name($0) == label })
+    let item = menuItems().first(where: { isNamed($0, label) })
   else { return false }
   let isDone = AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
   wait(0.5)
@@ -218,7 +223,7 @@ wait(1)
 
 picture("off")
 check("a click opens the menu", openMenu(.left))
-let row = menuItems().first { name($0) == "Turn On" }
+let row = menuItems().first { isNamed($0, "Turn On") }
 row.map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
 let time = waitFor(5) { isListed() }
 check("Turn On keeps the Mac awake", time != nil && kinds() == both, "\(Int(time ?? 0)) ms")
@@ -252,12 +257,13 @@ check("Mac is chosen", choose("Mac"))
 check("only the Mac is held", kinds() == ["PreventUserIdleSystemSleep"], "\(kinds())")
 check("Turn Off is chosen", choose("Turn Off"))
 check("nothing is held after it", listed().isEmpty)
+check("Mac and Display is chosen", choose("Mac and Display"))
 
 func subitem(_ parent: String, _ label: String?) -> Bool {
   guard openMenu(),
     let item = menuItems().first(where: { name($0) == parent }),
     let menu = children(item).first,
-    let choice = children(menu).first(where: { label == nil || name($0) == label })
+    let choice = children(menu).first(where: { label == nil || isNamed($0, label) })
   else { return false }
   let isDone = AXUIElementPerformAction(choice, kAXPressAction as CFString) == .success
   wait(0.5)
@@ -304,11 +310,11 @@ try other.run()
 wait(1)
 check("the menu opens again", openMenu())
 picture("menu-others")
-check("it lists what another program holds", menuItems().contains { name($0) == "caffeinate" })
+check("it lists what another program holds", menuItems().contains { isNamed($0, "caffeinate") })
 other.terminate()
 check(
   "the open menu follows the end of it",
-  waitFor(10) { !menuItems().contains { name($0) == "caffeinate" } } != nil)
+  waitFor(10) { !menuItems().contains { isNamed($0, "caffeinate") } } != nil)
 escape()
 
 // MARK: Until something ends

@@ -36,6 +36,8 @@ package final class HotKeyRegistration {
 @MainActor
 package protocol LoginItem: AnyObject {
   var isEnabled: Bool { get }
+  /// It is registered, and the user has to allow it in System Settings.
+  var needsApproval: Bool { get }
   func setEnabled(_ enabled: Bool) throws
 }
 

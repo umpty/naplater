@@ -197,7 +197,13 @@ struct InterfaceTests {
     #expect(settings.opensAtLogin && settings.loginProblem != nil)
     stage.login.refuses = true
     settings.setOpensAtLogin(false)
-    #expect(settings.loginProblem == "Not allowed by macOS")
+    #expect(settings.opensAtLogin && settings.loginProblem == "Refused by macOS")
+    stage.login.refuses = false
+    stage.login.isEnabled = false
+    stage.login.needsApproval = true
+    settings.setOpensAtLogin(true)
+    #expect(!settings.opensAtLogin)
+    #expect(settings.loginProblem == "Allow it in System Settings, Login Items")
   }
 
   @Test func changesSchedulesAndPrograms() async {

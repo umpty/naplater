@@ -20,7 +20,7 @@ package enum DiskImages {
     return images.map { image in
       let parts = image["system-entities"] as? [[String: Any]] ?? []
       return MountedImage(
-        isWriteable: image["writeable"] as? Bool ?? true,
+        isWritable: image["writeable"] as? Bool ?? true,
         places: parts.compactMap { $0["mount-point"] as? String })
     }
   }
