@@ -2,7 +2,7 @@
 
 ## Context
 
-Naplater is a menu bar application. It talks to the power management of macOS through IOKit, which keeps a list of everything that prevents sleep, to the clocks and the battery of the Mac, and to the list of applications that run. It opens no network connection. The live tests look for one.
+naplater is a menu bar application. It talks to the power management of macOS through IOKit, which keeps a list of everything that prevents sleep, to the clocks and the battery of the Mac, and to the list of applications that run. It opens no network connection. The live tests look for one.
 
 ## Components
 
@@ -10,20 +10,22 @@ Naplater is a menu bar application. It talks to the power management of macOS th
 |---|---|---|
 | `NaplaterCore` | Values and rules: `Schedule`, `Triggers`, `Rules`, which decides between them, the user and the battery, `Holder`, which puts the list of macOS into words, and preferences. `Keeper` asks for assertions and reads back what became of them. No windows and nothing of macOS | Foundation |
 | `NaplaterInterface` | The menu, the settings, the face, the shortcut, and `Application`, which connects the parts. Reaches the system only through the protocols in `Platform.swift` and the core | `NaplaterCore`, AppKit, SwiftUI |
-| `NaplaterSystem` | The real assertions, clocks, battery, programs, hot keys and login item | `NaplaterCore`, `NaplaterInterface`, IOKit, Carbon |
-| `NaplaterApp` | The symbol in the menu bar, and the start | All |
+| `NaplaterSystem` | The real assertions, clocks, battery, programs, hot keys and login item, the lid and its guard, and `ControlSocket`, where the command and the guard meet the application | `NaplaterCore`, `NaplaterInterface`, IOKit, Carbon |
+| `NaplaterApp` | The symbol in the menu bar, the command, and the start | All |
 
 The core reaches the system only through protocols, so every rule is tested with a list and a clock made for it.
 
 ## Concurrency
 
-The main actor owns all state. Waiting is a task that sleeps until a moment, and only one is planned at a time. Nothing polls: the program runs when a planned moment comes, when somebody uses it, or when macOS tells that the clock, the time zone, the battery or the list of applications changed, that a process ended, or that the Mac woke up. macOS does not tell when somebody else starts or ends to keep it awake, so the list is read again each second while the menu is open, and only then.
+The main actor owns all state. Waiting is a task that sleeps until a moment, and only one is planned at a time. Nothing polls: the program runs when a planned moment comes, when somebody uses it, or when macOS tells that the clock, the time zone, the battery or the list of applications changed, that a process ended, or that the Mac woke up. macOS does not tell when somebody else starts or ends to keep it awake, so the list is read again each second while the menu is open, and only then. One thread waits for commands. It has no state, and every answer comes from the main actor.
 
 ## Data
 
 | What | Where | Format |
 |---|---|---|
 | Preferences | The defaults of `io.github.umpty.naplater` | One key for each preference. One that cannot be read falls back alone |
+| The job of the guard | `~/Library/Application Support/Naplater/io.github.umpty.naplater.lid.plist`, only while the lid is held | A job of launchd |
+| Commands | `~/Library/Application Support/Naplater/control`, a socket for its owner only | One request with a version, and one answer, both as JSON |
 
 Whether the Mac is kept awake is never stored. After a restart it is off.
 
@@ -37,9 +39,25 @@ Whether the Mac is kept awake is never stored. After a restart it is off.
 
 **Who decides.** `Rules` gets the facts and keeps what the user did last. The user comes before every trigger, and the battery limit before both, unless the user turned it on when the battery was low already. Turning it off, or choosing an end, makes the triggers that are on at that moment quiet until each of them was off by itself. A trigger that starts later still counts.
 
+**The closed lid.** `SystemLidJob` asks launchd away from the main thread, one request after the other, and only the last wish counts: waiting on the main thread would let the run loop start a second request inside the first. It gives launchd a job, `naplater lid-guard`, with the process of the application, the battery limit and the deadline. That process, `LidGuard`, tells the kernel that the lid does not count, tells the application that it holds, and is the only one that does. It looks again when the lid, the battery, the heat, the displays or the lock change, and after five seconds when the Mac was not locked. It is locked by macOS, because the guard turns the display off. Its rules, `LidRules`, are values and tested without a Mac. They tell a Mac that is closed and alone, which has to lock, from one that is closed at another display, which must not. When the guard does not say within ten seconds that it holds, the menu says that it could not start, and the reason is in the log. When it ends for any reason, it makes the lid count again first. Only when the kernel took that it ends with 0, and after anything else launchd starts it again. The kernel then puts a closed Mac to sleep, and five seconds later the guard asks for sleep itself, because something else could prevent it.
+
+| What ends | What makes the lid count again |
+|---|---|
+| naplater is turned off or quits | launchd ends the guard, which lets go first |
+| naplater is killed | The guard sees the end of its process |
+| naplater hangs | The deadline, the battery limit and the heat, which the guard knows by itself |
+| naplater is moved, removed or replaced | The guard watches its place on the disk |
+| The guard is killed | launchd starts it again. It holds when naplater still runs, and lets go when not |
+| The user logs out | launchd ends the guard |
+| The Mac is restarted | The kernel starts without it, and the job is known to launchd only until then |
+
 **A schedule.** Its hours are put on the days of the calendar from yesterday to next week, so that summer time and time zones are those of the calendar. What touches is one span. The next start or end is the next planned moment.
 
 **The list.** Entries that keep neither the Mac nor its display awake are left out. An entry that is held for another program, such as sound, counts for that program, and a helper for the application that it lies in. Parts of macOS get the names people know. The display that is on because somebody uses the Mac is one line at the end.
+
+**A command.** The program finds words on its command line, reads them, and sends one request to the socket. When nobody answers, it opens the application and tries again for 15 seconds. The application does what the menu would do and answers with what macOS lists. The command then reads the list itself, and only when both say the same it exits with 0. Without the application, `status` still lists what keeps the Mac awake.
+
+**After the start.** `hdiutil` says which images are mounted. When the application runs from one of its own, it offers to move itself to Applications, and the version that was there goes to the bin. When it runs from anywhere else, it ejects its own images, without force. It knows them by the name of their volume and reads nothing on them, which could need a permission.
 
 **The clock is changed, or the Mac wakes up.** The end is compared again with both clocks, and macOS gets a new limit when that differs by more than a second.
 
@@ -50,9 +68,12 @@ Whether the Mac is kept awake is never stored. After a restart it is off.
 | The battery | The end of a session | The program may hang or be killed | The Mac stays awake for ever | The limit is part of the assertion, and an assertion ends with its program |
 | The trust in what is shown | The list of macOS | Every program can add to it | Entries that cannot be read, or none at all | Each entry is read on its own. No answer counts as not confirmed |
 | The person who reads the list | The names in it | Every program chooses its own | Line breaks, invisible or reversing characters, endless names | They are taken out, and a name is cut at 48 characters |
+| The Mac in a bag | The closed lid | Whoever opens the Mac, heat, an empty battery | The Mac stays awake although nobody expects it, or is open to anybody | The rules of the guard, and the table above |
+| The battery, the application | The socket | Other users of the machine, programs of the same user | Commands of somebody else, requests that make it fail or wait | The folder and the socket are for the owner only, and the user of the other side is asked. A request has 16 KB and two seconds, and every number in it a range |
+| The person at the terminal | The words of a command | A script may pass on what it got | Escape codes in an error | They are taken out of everything that is repeated |
 | The application | Preferences on disk | Another program of the same user | Values that make it fail | Each value is checked on its own and falls back |
 
-Out of scope: a program that already runs as the same user, which can keep the Mac awake or put it to sleep by itself.
+Out of scope: a program that already runs as the same user, which can keep the Mac awake or put it to sleep by itself. That holds for the lid too: the kernel takes the request from every program.
 
 ## Constraints
 
@@ -60,10 +81,10 @@ macOS 15, 26 and 27, on Apple silicon and Intel. The live tests run on Apple sil
 
 | Budget | Target | Measured by |
 |---|---|---|
-| From click to awake in the list of macOS | under 200 ms | `live/main.swift` |
+| From choosing in the menu to awake in the list of macOS, most of it the menu that closes | under 500 ms | `live/main.swift` |
 | Processor when idle for 60 s | under 0.05 s | `live/run.sh` |
 | Memory | under 40 MB | `live/run.sh` |
-| Disk image | under 2 MB | `make bundle` |
+| Disk image | under 3 MB | `make bundle` |
 
 ## Design tokens
 

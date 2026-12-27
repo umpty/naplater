@@ -43,14 +43,14 @@ struct HolderTests {
 
   @Test func readsTextForPeopleOnly() {
     var reasoned = assertion(10, "a")
-    reasoned.reason = "Copying files"
+    reasoned.reason = "Copying files."
     let holders = all([
       reasoned, assertion(11, "b", "com.example.thing", after: 1),
       assertion(12, "c", "Exporting a film", type: "NoDisplaySleepAssertion", after: 2),
     ])
     #expect(holders.map(\.reasons) == [["Copying files"], [], ["Exporting a film"]])
     #expect(holders.map(\.keepsDisplay) == [false, false, true])
-    #expect(Words.holder(holders[1], now: Self.start + 1).hasPrefix("Mac, since "))
+    #expect(Words.holder(holders[1], now: Self.start + 1).hasPrefix("Since "))
   }
 
   @Test func namesTheCommandOfCaffeinate() {

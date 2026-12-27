@@ -8,13 +8,13 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   private static let hours = 12
 
   package let menu = NSMenu()
-  package var closed: () -> Void = {}
   package var showSettings: () -> Void = {}
   package var showUntil: () -> Void = {}
   private let keeper: Keeper
   private let store: PreferencesStore
   private let programs: any Programs
   private let power = NSMenuItem()
+  private let lid = NSMenuItem()
   private let others = NSMenuItem.sectionHeader(title: "Also Keeping Awake")
   private var holders: [Holder]?
   private var holderItems: [NSMenuItem] = []
@@ -35,6 +35,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   /// macOS does not tell when its list changes, so it is read again for as long as somebody looks at it.
   package func menuWillOpen(_ menu: NSMenu) {
     guard menu === self.menu else { return }
+    keeper.askAboutLock()
     following = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: Self.refreshInterval)
@@ -47,7 +48,6 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     guard menu === self.menu else { return }
     following?.cancel()
     following = nil
-    closed()
   }
 
   package func follow() {
@@ -79,6 +79,12 @@ package final class MainMenu: NSObject, NSMenuDelegate {
       item.state = scope == store.current.scope ? .on : .off
       menu.addItem(item)
     }
+    if keeper.hasLid {
+      lid.title = "With Lid Closed"
+      lid.target = self
+      lid.action = #selector(switchLid)
+      menu.addItem(lid)
+    }
 
     menu.addItem(.separator())
     menu.addItem(others)
@@ -90,7 +96,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     settings.keyEquivalent = ","
     menu.addItem(settings)
     // With the action of the system macOS 26 adds a symbol, and this line would stand apart from the others.
-    let quit = item("Quit Naplater", #selector(quitItem))
+    let quit = item("Quit naplater", #selector(quitItem))
     quit.keyEquivalent = "q"
     menu.addItem(quit)
   }
@@ -99,6 +105,8 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     let isOn = keeper.state != .off && keeper.state != .low
     power.title = isOn ? "Turn Off" : "Turn On"
     power.subtitle = Words.state(of: keeper)
+    lid.state = keeper.lid.isWanted ? .on : .off
+    lid.subtitle = Words.lid(keeper.lid)
   }
 
   private func untilItems() -> [NSMenuItem] {
@@ -189,6 +197,10 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     if let scope = sender.representedObject as? Scope { store.update { $0.scope = scope } }
   }
 
+  @objc private func switchLid() {
+    if keeper.lid.isWanted { keeper.turnOffLid() } else { keeper.turnOnWithLid() }
+  }
+
   @objc private func showProgram(_ sender: NSMenuItem) {
     if let bundle = sender.representedObject as? String { programs.show(bundle) }
   }
@@ -206,7 +218,7 @@ package enum WindowMenus {
   package static func make() -> NSMenu {
     let application = NSMenu()
     application.addItem(
-      withTitle: "Quit Naplater", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+      withTitle: "Quit naplater", action: #selector(NSApplication.terminate), keyEquivalent: "q")
     let window = NSMenu(title: "Window")
     window.addItem(
       withTitle: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w")

@@ -6,9 +6,20 @@ import Testing
 
 /// Keeps nothing, so that no test meets the preferences of the user.
 @MainActor
-private final class NoStorage: PreferencesStorage {
+final class NoStorage: PreferencesStorage {
   func object(forKey key: String) -> Any? { nil }
   func set(_ value: Any?, forKey key: String) {}
+}
+
+@MainActor
+final class NoLid: LidJob {
+  let hasLid = false
+  var failed: () -> Void = {}
+  func start(limit: Int, deadline: TimeInterval?) {}
+  func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) {}
+  func stop() {}
+  func settle() async {}
+  func locksAtOnce() async -> Bool? { nil }
 }
 
 @MainActor
@@ -31,7 +42,7 @@ struct SystemTests {
   @Test func agreesWithPmset() throws {
     let assertions = SystemAssertions()
     let keeper = Keeper(
-      assertions: assertions, clock: SystemClock(), around: SystemSurroundings(),
+      assertions: assertions, clock: SystemClock(), around: SystemSurroundings(), lidJob: NoLid(),
       store: PreferencesStore(defaults: NoStorage()))
     keeper.turnOn(.seconds(120))
     #expect(keeper.state != .unconfirmed)
@@ -39,8 +50,8 @@ struct SystemTests {
     #expect(Set(mine.map(\.type)) == Set(Assertion.Kind.allCases.map(\.rawValue)))
     #expect(mine.allSatisfy { (1...125).contains($0.timeLeft ?? 0) })
     let seen = try pmset()
-    #expect(seen.contains("PreventUserIdleSystemSleep named: \"Naplater\""))
-    #expect(seen.contains("PreventUserIdleDisplaySleep named: \"Naplater\""))
+    #expect(seen.contains("PreventUserIdleSystemSleep named: \"naplater\""))
+    #expect(seen.contains("PreventUserIdleDisplaySleep named: \"naplater\""))
     keeper.turnOff()
     #expect(keeper.state == .off)
     #expect(try pmset().isEmpty)
@@ -48,7 +59,7 @@ struct SystemTests {
 
   @Test func theSystemEndsItWithoutUs() async throws {
     let assertions = SystemAssertions()
-    let id = try assertions.hold(.system, name: "Naplater", limit: 1)
+    let id = try assertions.hold(.system, name: "naplater", limit: 1)
     let isListed = { assertions.list()?.contains { $0.id == id } }
     #expect(isListed() == true)
     let start = ContinuousClock.now
@@ -114,6 +125,71 @@ struct SystemTests {
     }
   }
 
+  /// Only looks. Holding the lid would change how this Mac sleeps, see `LidJobTests`.
+  @Test func seesTheLidAsTheKernelDoes() throws {
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/sbin/ioreg")
+    process.arguments = ["-r", "-d", "1", "-c", "IOPMrootDomain"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    let text = String(
+      decoding: try pipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+    process.waitUntilExit()
+    let lid = SystemLid()
+    let job = SystemLidJob(
+      program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"), label: "none")
+    #expect(job.hasLid == text.contains("\"AppleClamshellState\""))
+    #expect(lid.facts.isClosed == text.contains("\"AppleClamshellState\" = Yes"))
+    #expect(lid.facts.power == SystemSurroundings().power)
+  }
+
+  @Test func readsTheMountedImages() async throws {
+    let answer = """
+      <plist version="1.0"><dict><key>images</key><array><dict>
+      <key>writeable</key><false/><key>system-entities</key><array>
+      <dict><key>dev-entry</key><string>/dev/disk4</string></dict>
+      <dict><key>mount-point</key><string>/Volumes/naplater</string></dict>
+      </array></dict><dict/></array></dict></plist>
+      """
+    #expect(
+      DiskImages.images(in: Data(answer.utf8)) == [
+        MountedImage(isWritable: false, places: ["/Volumes/naplater"]),
+        MountedImage(isWritable: true, places: []),
+      ])
+    #expect(DiskImages.images(in: Data("nonsense".utf8)).isEmpty)
+    await DiskImages.eject([])
+  }
+
+  @Test func installsInTheirPlace() async throws {
+    let folder = URL(filePath: "/tmp/naplater-\(UUID().uuidString.prefix(8))")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let bundle = folder.appending(path: "image/naplater.app")
+    let place = folder.appending(path: "Applications")
+    for folder in [bundle, place] {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    try Data("new".utf8).write(to: bundle.appending(path: "version"))
+    let installed = try await DiskImages.install(bundle, in: place)
+    #expect(try String(contentsOf: installed.appending(path: "version"), encoding: .utf8) == "new")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: place.path) == ["naplater.app"])
+    await #expect(throws: (any Error).self) {
+      try await DiskImages.install(folder.appending(path: "nothing.app"), in: place)
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: place.path) == ["naplater.app"])
+  }
+
+  @Test func readsWhenThePasswordIsAskedFor() async {
+    let start = "2026-12-27 18:48:23.787 sysadminctl[57374:1626986] "
+    #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is immediate") == true)
+    #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is 300 seconds") == false)
+    #expect(SystemLidJob.locksAtOnce(start + "screenLock is off") == false)
+    #expect(SystemLidJob.locksAtOnce(start + "Unknown state for screenLock (x)") == nil)
+    let job = SystemLidJob(
+      program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"), label: "none")
+    #expect(await job.locksAtOnce() != nil)
+  }
+
   @Test func readsTheBattery() {
     let battery: [String: Any] = [
       "Type": "InternalBattery", "Is Present": true, "Current Capacity": 40, "Max Capacity": 80,
@@ -177,6 +253,17 @@ struct SystemTests {
     #expect(CarbonHotKeys.carbon([.command, .control, .option, .shift]) == 256 | 4096 | 2048 | 512)
   }
 
+  /// With keys that no keyboard of a Mac has together, so that nobody misses them for that moment.
+  @Test func aShortcutThatIsTakenIsRefused() throws {
+    let keys = CarbonHotKeys()
+    let shortcut = Shortcut(
+      keyCode: 90, character: nil, modifiers: [.command, .control, .option, .shift])
+    let first = try keys.register(shortcut) {}.get()
+    #expect(throws: ShortcutProblem.usedByApplication) { try keys.register(shortcut) {}.get() }
+    first.release()
+    try keys.register(shortcut) {}.get().release()
+  }
+
   @Test func theClockCallsOnce() async {
     let clock = SystemClock()
     let before = clock.now
@@ -188,10 +275,13 @@ struct SystemTests {
     #expect(clock.now.date > before.date)
   }
 
+  static var program: URL {
+    Bundle(for: Marker.self).bundleURL.deletingLastPathComponent().appending(path: "naplater")
+  }
+
   private func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
     let process = Process()
-    process.executableURL = Bundle(for: Marker.self).bundleURL.deletingLastPathComponent()
-      .appending(path: "naplater")
+    process.executableURL = Self.program
     process.arguments = arguments
     let pipe = Pipe()
     process.standardOutput = pipe
@@ -209,6 +299,10 @@ struct SystemTests {
     let wrong = try run(["nonsense"])
     #expect(wrong.status == 2)
     #expect(wrong.output.contains("USAGE"))
+    // Without the words of launchd it must not touch the lid.
+    for words in [[], ["1"], ["0", "10", "-"], ["1", "101", "-"], ["1", "10", "nan"]] {
+      #expect(try run(["lid-guard"] + words).status == 2)
+    }
   }
 }
 

@@ -87,6 +87,62 @@ final class FakeSurroundings: Surroundings {
 }
 
 @MainActor
+final class FakeLidJob: LidJob {
+  var hasLid = true
+  var locks: Bool? = true
+  var failed: () -> Void = {}
+  /// Happens while the guard starts, as whatever else goes on in the application then.
+  var during: () -> Void = {}
+  /// The limit and the deadline of the guard that runs.
+  private(set) var running: (limit: Int, deadline: TimeInterval?)?
+  private(set) var starts = 0
+  private var ended: @MainActor () -> Void = {}
+
+  func start(limit: Int, deadline: TimeInterval?) {
+    starts += 1
+    during()
+    running = (limit, deadline)
+  }
+
+  func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) { self.ended = ended }
+  func stop() { running = nil }
+  func settle() async {}
+  func locksAtOnce() async -> Bool? { locks }
+  func die() { ended() }
+}
+
+/// A Mac whose lid moves when it is told to.
+@MainActor
+final class FakeLidMachine: LidMachine {
+  var changed: () -> Void = {}
+  var fellAsleep: () -> Void = {}
+  var facts = LidFacts()
+  var refuses = false
+  /// Asks for the password as soon as the display is off.
+  var locks = true
+  private(set) var isHeld = false
+  private(set) var done: [String] = []
+
+  func hold(_ isOn: Bool) -> Bool {
+    if refuses { return false }
+    if isOn != isHeld { done.append(isOn ? "hold" : "let go") }
+    isHeld = isOn
+    return true
+  }
+
+  func turnDisplayOff() {
+    done.append("display off")
+    if locks { facts.isLocked = true }
+  }
+  func sleep() { done.append("sleep") }
+
+  func change(_ change: (inout LidFacts) -> Void) {
+    change(&facts)
+    changed()
+  }
+}
+
+@MainActor
 final class FakePrograms: Programs {
   var open: [ProgramInfo] = []
   var owners: [Int32: Owner] = [:]
@@ -134,6 +190,7 @@ final class FakeHotKeys: HotKeys {
 final class FakeLogin: LoginItem {
   struct Refusal: Error {}
   var isEnabled = false
+  var needsApproval = false
   var refuses = false
   /// Says yes and does nothing.
   var ignores = false
@@ -150,6 +207,7 @@ struct Stage {
   let assertions = FakeAssertions()
   let clock = FakeClock()
   let around = FakeSurroundings()
+  let lidJob = FakeLidJob()
   let programs = FakePrograms()
   let hotKeys = FakeHotKeys()
   let login = FakeLogin()
@@ -157,8 +215,9 @@ struct Stage {
 
   func application(present: @escaping (NSWindow) -> Void = { _ in }) -> Application {
     var host = Host(
-      assertions: assertions, clock: clock, around: around, programs: programs, hotKeys: hotKeys,
-      login: login, defaults: storage, character: { _ in "n" })
+      assertions: assertions, clock: clock, around: around, lidJob: lidJob,
+      programs: programs, hotKeys: hotKeys, login: login, defaults: storage, character: { _ in "n" }
+    )
     host.present = present
     return Application(host)
   }

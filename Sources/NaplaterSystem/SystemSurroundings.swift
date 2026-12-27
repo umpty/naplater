@@ -9,7 +9,7 @@ package final class SystemSurroundings: Surroundings {
   package private(set) var power: Power?
   package private(set) var running: Set<String> = []
   private var programs: NSKeyValueObservation?
-  private var process: (any DispatchSourceProcess)?
+  private let processes = ProcessWatch()
 
   package init() {
     power = Self.readPower()
@@ -63,21 +63,7 @@ package final class SystemSurroundings: Surroundings {
   }
 
   package func watch(_ process: Int32?, ended: @escaping @MainActor () -> Void) {
-    self.process?.cancel()
-    self.process = nil
-    guard let process else { return }
-    let source = DispatchSource.makeProcessSource(
-      identifier: process, eventMask: .exit, queue: .main)
-    let end = { @MainActor [weak self, weak source] in
-      guard let self, let source, self.process === source else { return }
-      source.cancel()
-      self.process = nil
-      ended()
-    }
-    source.setEventHandler { MainActor.assumeIsolated(end) }
-    self.process = source
-    source.resume()
-    if !Self.exists(process) { end() }
+    processes.watch(process, ended: ended)
   }
 
   package static func exists(_ process: Int32) -> Bool {

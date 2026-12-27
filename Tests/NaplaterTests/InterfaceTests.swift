@@ -35,6 +35,17 @@ struct InterfaceTests {
     #expect(assertions.entries.isEmpty)
   }
 
+  @Test func openingAndClosingTheMenuChangesNothing() throws {
+    for isOn in [false, true] {
+      if isOn { try click("Turn On") }
+      let before = application.look
+      open()
+      application.menu.menuWillOpen(menu)
+      application.menu.menuDidClose(menu)
+      #expect(application.look == before)
+    }
+  }
+
   @Test func countsDownNextToTheIcon() throws {
     try click("2 Hours")
     #expect(application.look.title == "2h")
@@ -147,8 +158,8 @@ struct InterfaceTests {
     #expect(application.look == .init(face: .awake, title: ""))
   }
 
-  @Test func aClickLastsAsLongAsChosen() throws {
-    application.settings.update { $0.clickMinutes = 30 }
+  @Test func turnOnLastsAsLongAsChosen() throws {
+    application.settings.update { $0.onMinutes = 30 }
     try click("Turn On")
     #expect(application.keeper.timeLeft == 1800)
   }
@@ -186,7 +197,13 @@ struct InterfaceTests {
     #expect(settings.opensAtLogin && settings.loginProblem != nil)
     stage.login.refuses = true
     settings.setOpensAtLogin(false)
-    #expect(settings.loginProblem == "Not allowed by macOS")
+    #expect(settings.opensAtLogin && settings.loginProblem == "Refused by macOS")
+    stage.login.refuses = false
+    stage.login.isEnabled = false
+    stage.login.needsApproval = true
+    settings.setOpensAtLogin(true)
+    #expect(!settings.opensAtLogin)
+    #expect(settings.loginProblem == "Allow it in System Settings, Login Items")
   }
 
   @Test func changesSchedulesAndPrograms() async {
@@ -215,5 +232,39 @@ struct InterfaceTests {
     #expect(later.timeIntervalSince(now) == 60)
     let earlier = UntilView.next(now - 60, after: now, calendar)
     #expect(earlier.timeIntervalSince(now) == 86_340)
+  }
+
+  @Test func opensItsWindowsFromTheMenu() throws {
+    var shown: [NSWindow] = []
+    let application = stage.application { shown.append($0) }
+    let menu = application.menu.menu
+    application.menu.menuNeedsUpdate(menu)
+    let until = try #require(menu.items.first { $0.title == "Until" }?.submenu)
+    for item in [menu.items.first { $0.title == "Settings…" }, until.items.last] {
+      let item = try #require(item)
+      let action = try #require(item.action)
+      #expect(NSApplication.shared.sendAction(action, to: item.target, from: item))
+    }
+    #expect(shown.map(\.title) == ["General", "Keep Awake Until"])
+    let keys = WindowMenus.make().items.compactMap(\.submenu).flatMap(\.items).map(\.keyEquivalent)
+    #expect(keys == ["q", "w"])
+  }
+
+  @Test func offersTheLidOnlyWhereThereIsOne() throws {
+    open()
+    let item = try #require(menu.items.first { $0.title == "With Lid Closed" })
+    #expect(item.state == .off)
+    try click("With Lid Closed")
+    open()
+    #expect(item.state == .on && item.subtitle == "Starting")
+    application.keeper.hear(.held(5))
+    application.menu.follow()
+    #expect(item.state == .on && item.subtitle == nil)
+    try click("Turn Off")
+    open()
+    #expect(item.state == .off && stage.lidJob.running == nil)
+    stage.lidJob.hasLid = false
+    open()
+    #expect(!menu.items.contains { $0.title == "With Lid Closed" })
   }
 }

@@ -39,13 +39,14 @@ package final class Keeper {
     let deadline: TimeInterval?
   }
 
-  private static let name = "Naplater"
+  private static let name = "naplater"
   /// Differences between both clocks that are not worth a new request.
   private static let tolerance: TimeInterval = 1
   /// How much later macOS ends it by itself. Without it there would be a moment without between two schedules.
   private static let grace: TimeInterval = 5
 
   package private(set) var state = State.off
+  package private(set) var lid = Lid() { didSet { if lid != oldValue { changed() } } }
   package var changed: () -> Void = {}
   private var rules = Rules()
   private var held: Hold?
@@ -55,15 +56,21 @@ package final class Keeper {
   private let clock: any Clock
   private let around: any Surroundings
   private let store: PreferencesStore
+  private let lidJob: any LidJob
+  /// The deadline and the limit that the guard was started with.
+  private var guarded: (deadline: TimeInterval?, limit: Int)?
 
   package init(
-    assertions: any Assertions, clock: any Clock, around: any Surroundings, store: PreferencesStore
+    assertions: any Assertions, clock: any Clock, around: any Surroundings, lidJob: any LidJob,
+    store: PreferencesStore
   ) {
+    self.lidJob = lidJob
     self.assertions = assertions
     self.clock = clock
     self.around = around
     self.store = store
     around.changed = { [weak self] in self?.settle() }
+    lidJob.failed = { [weak self] in self?.lidFailed() }
   }
 
   package var timeLeft: TimeInterval? {
@@ -101,9 +108,100 @@ package final class Keeper {
 
   package func toggle() {
     switch state {
-    case .off, .low: turnOn(store.current.clickLength)
+    case .off, .low: turnOn(store.current.onLength)
     case .awake, .unconfirmed: turnOff()
     }
+  }
+
+  package var hasLid: Bool { lidJob.hasLid }
+
+  /// Lets the lid close without sleep for as long as it is on now, and turns it on when it is off.
+  package func turnOnWithLid(_ length: Length? = nil) {
+    guard hasLid else { return }
+    lid.want()
+    defer { askAboutLock() }
+    if let length { return turnOn(length) }
+    if isOn { settle() } else { turnOn(store.current.onLength) }
+  }
+
+  private func lidFailed() {
+    guard lid.isWanted else { return }
+    lidJob.stop()
+    guarded = nil
+    lid.fail()
+    settle()
+  }
+
+  /// Ends a guard that a killed copy left behind.
+  package func letGoOfLid() {
+    guarded = nil
+    lid.drop()
+    lidJob.stop()
+  }
+
+  /// Before the program ends.
+  package func end() async {
+    letGoOfLid()
+    await lidJob.settle()
+  }
+
+  /// The setting can change at any time, and macOS does not tell.
+  package func askAboutLock() {
+    guard lid.isWanted else { return }
+    Task { [weak self, lidJob] in
+      let locksAtOnce = await lidJob.locksAtOnce()
+      self?.lid.know(locksAtOnce: locksAtOnce)
+    }
+  }
+
+  package func turnOffLid() {
+    lid.drop()
+    settle()
+  }
+
+  private var isOn: Bool {
+    switch state {
+    case .off, .low: false
+    case .awake, .unconfirmed: true
+    }
+  }
+
+  /// The guard ends what keeps the Mac awake too: with a low or hot Mac in a bag nothing of it may go on.
+  package func hear(_ news: LidNews) {
+    guard lid.isWanted else { return }
+    lid.hear(news, at: clock.now.date)
+    switch news {
+    case .held(let process) where lid.isHeld:
+      lidJob.watch(process) { [weak self] in self?.lid.lose() }
+    case .ended: turnOff()
+    case .held, .alone, .slept: settle()
+    }
+  }
+
+  /// The guard runs exactly as long as it is wanted and the Mac is kept awake, and knows the end by itself.
+  private func settleLid(_ end: End?, at now: Moment) {
+    guard lid.isWanted, let end else {
+      if guarded != nil { lidJob.stop() }
+      guarded = nil
+      lid.drop()
+      return
+    }
+    let limit = store.current.batteryLimit
+    let deadline = end.timeLeft(at: now).map { now.uptime + $0 + Self.grace }
+    if let guarded, guarded.limit == limit, (guarded.deadline == nil) == (deadline == nil),
+      abs((guarded.deadline ?? 0) - (deadline ?? 0)) <= Self.tolerance
+    {
+      return
+    }
+    guarded = (deadline, limit)
+    lid.restart()
+    lidJob.start(limit: limit, deadline: deadline)
+  }
+
+  /// What macOS is asked to prevent. In a closed Mac the display may turn off, and only the Mac stays awake.
+  private var kinds: Set<Assertion.Kind> {
+    if lid.isAlone { return [.system] }
+    return lid.isWanted ? store.current.scope.kinds.union([.system]) : store.current.scope.kinds
   }
 
   private func facts() -> (facts: Rules.Facts, change: Date?) {
@@ -123,9 +221,11 @@ package final class Keeper {
     let now = facts.now
     var left: TimeInterval?
     if case .on(let end, _) = verdict {
+      settleLid(end, at: now)
       left = end.timeLeft(at: now)
       if !isHeld(until: end, at: now) { hold(until: end, at: now) }
     } else {
+      settleLid(nil, at: now)
       release(held)
       held = nil
     }
@@ -152,7 +252,7 @@ package final class Keeper {
   private func hold(until end: End, at now: Moment) {
     let left = end.timeLeft(at: now)
     var ids: [Assertion.Kind: UInt32] = [:]
-    for kind in store.current.scope.kinds {
+    for kind in kinds {
       ids[kind] = try? assertions.hold(kind, name: Self.name, limit: left.map { $0 + Self.grace })
     }
     let old = held
@@ -168,7 +268,7 @@ package final class Keeper {
   }
 
   private func isListed(_ hold: Hold) -> Bool {
-    guard Set(hold.ids.keys) == store.current.scope.kinds, let list = assertions.list() else {
+    guard Set(hold.ids.keys) == kinds, let list = assertions.list() else {
       return false
     }
     return Set(list.map(\.id)).isSuperset(of: hold.ids.values)

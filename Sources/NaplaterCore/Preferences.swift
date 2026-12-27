@@ -11,19 +11,19 @@ extension UserDefaults: PreferencesStorage {}
 
 package struct Preferences: Sendable, Equatable {
   package var scope = Scope.macAndDisplay
-  /// How many minutes a click lasts. Zero is no end.
-  package var clickMinutes = 0
+  /// How many minutes Turn On and the shortcut last. Zero is no end.
+  package var onMinutes = 0
   package var showsCountdown = true
   package var shortcut: Shortcut?
   package var triggers = Triggers()
   /// In percent. Zero is no limit.
   package var batteryLimit = 10
 
-  package static let clickChoices = [0, 15, 30, 60, 120, 240, 480]
+  package static let onChoices = [0, 15, 30, 60, 120, 240, 480]
   package static let batteryLimits = [0, 5, 10, 20, 30, 40, 50]
-  package static let longestClick = 24 * 60
+  package static let longestOn = 24 * 60
 
-  package var clickLength: Length { clickMinutes == 0 ? .endless : .seconds(clickMinutes * 60) }
+  package var onLength: Length { onMinutes == 0 ? .endless : .seconds(onMinutes * 60) }
 
   package init() {}
 }
@@ -33,7 +33,7 @@ package struct Preferences: Sendable, Equatable {
 package final class PreferencesStore {
   private enum Key {
     static let scope = "scope"
-    static let clickMinutes = "clickMinutes"
+    static let onMinutes = "onMinutes"
     static let showsCountdown = "showsCountdown"
     static let shortcut = "shortcut"
     static let schedules = "schedules"
@@ -75,8 +75,8 @@ package final class PreferencesStore {
     if let scope = (defaults.object(forKey: Key.scope) as? String).flatMap(Scope.init) {
       result.scope = scope
     }
-    result.clickMinutes =
-      number(Key.clickMinutes, 0...Preferences.longestClick) ?? result.clickMinutes
+    result.onMinutes =
+      number(Key.onMinutes, 0...Preferences.longestOn) ?? result.onMinutes
     result.showsCountdown = isOn(Key.showsCountdown, result.showsCountdown)
     result.shortcut = value(Key.shortcut, Shortcut.self).flatMap { $0.isUsable ? $0 : nil }
     result.triggers.schedules = (value(Key.schedules, [Schedule].self) ?? []).filter(\.isValid)
@@ -90,7 +90,7 @@ package final class PreferencesStore {
   private func write(_ value: Preferences) {
     func data(_ value: some Encodable) -> Data? { try? JSONEncoder().encode(value) }
     defaults.set(value.scope.rawValue, forKey: Key.scope)
-    defaults.set(value.clickMinutes, forKey: Key.clickMinutes)
+    defaults.set(value.onMinutes, forKey: Key.onMinutes)
     defaults.set(value.showsCountdown, forKey: Key.showsCountdown)
     defaults.set(value.shortcut.flatMap(data), forKey: Key.shortcut)
     defaults.set(data(value.triggers.schedules), forKey: Key.schedules)

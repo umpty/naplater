@@ -1,4 +1,4 @@
-app := Naplater
+app := naplater
 binary := naplater
 COVERAGE := 80
 VERSION ?= $(shell dist/bin/$(binary) --version)

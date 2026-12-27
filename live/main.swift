@@ -121,19 +121,91 @@ func picture(_ name: String) {
   run("/usr/sbin/screencapture", ["-x", out.appending(path: "\(name).png").path])
 }
 
-func openMenu() -> Bool {
-  click(.right)
+func openMenu(_ button: CGMouseButton = .right) -> Bool {
+  click(button)
   return waitFor(5) { !menuItems().isEmpty } != nil
+}
+
+/// The name of a line in a menu has the words below it too, after a comma.
+func isNamed(_ element: AXUIElement, _ label: String) -> Bool {
+  name(element) == label || name(element).hasPrefix("\(label), ")
 }
 
 func choose(_ label: String) -> Bool {
   guard openMenu() else { return false }
   guard
-    let item = menuItems().first(where: { name($0) == label })
+    let item = menuItems().first(where: { isNamed($0, label) })
   else { return false }
   let isDone = AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
   wait(0.5)
   return isDone
+}
+
+// MARK: Disk images
+
+func volumes() -> [String] {
+  run("/bin/ls", ["/Volumes"]).split(separator: "\n").map(String.init)
+    .filter { $0.lowercased().hasPrefix("naplater") }
+}
+
+func place() -> String { running()?.bundleURL?.path ?? "" }
+
+if out.lastPathComponent == "images" {
+  let image = CommandLine.arguments[2]
+  let copy = FileManager.default.temporaryDirectory.appending(path: "again.dmg").path
+  run("/bin/cp", [image, copy])
+  run("/usr/bin/hdiutil", ["attach", "-quiet", image])
+  run("/usr/bin/hdiutil", ["attach", "-quiet", copy])
+  check("two images are mounted", volumes().count == 2, "\(volumes())")
+  run("/usr/bin/open", ["/Applications/naplater.app"])
+  wait(4)
+  picture("installed")
+  check(
+    "the installed application ejects both", waitFor(20) { volumes().isEmpty } != nil,
+    "\(volumes())")
+  if let running = running() { running.terminate() }
+  _ = waitFor(10) { running() == nil }
+
+  run("/usr/bin/hdiutil", ["attach", "-quiet", image])
+  run("/usr/bin/open", ["/Volumes/naplater/naplater.app"])
+  wait(4)
+  picture("move")
+  check("it runs from the image", place().hasPrefix("/Volumes/"), place())
+  func button(_ label: String) -> AXUIElement? {
+    guard let running = running() else { return nil }
+    var rest = children(AXUIElementCreateApplication(running.processIdentifier))
+    while let element = rest.popLast() {
+      if name(element) == label { return element }
+      rest += children(element)
+    }
+    return nil
+  }
+  let move = button("Move")
+  check("it offers to move", move != nil)
+  move.map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+  check(
+    "the one in Applications runs", waitFor(30) { place().hasPrefix("/Applications/") } != nil,
+    place())
+  check("and the image is ejected", waitFor(30) { volumes().isEmpty } != nil, "\(volumes())")
+  wait(1)
+  picture("moved")
+  if let running = running() { running.terminate() }
+  _ = waitFor(10) { running() == nil }
+  exit(failures == 0 ? 0 : 1)
+}
+
+// MARK: Lock
+
+if out.lastPathComponent == "lock" {
+  // A closed Mac locks because its display turns off, as far as it is set to ask for the password at once.
+  print("     \(run("/usr/sbin/sysadminctl", ["-screenLock", "status"]))")
+  run("/usr/bin/pmset", ["displaysleepnow"])
+  let isLocked = waitFor(5) {
+    (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool
+      == true
+  }
+  print("     locked: \(isLocked.map { "\(Int($0)) ms" } ?? "no")")
+  exit(0)
 }
 
 guard waitFor(20, { statusItem() != nil }) != nil else {
@@ -150,13 +222,14 @@ if !menuItems().isEmpty {
 wait(1)
 
 picture("off")
-click(.left)
+check("a click opens the menu", openMenu(.left))
+let row = menuItems().first { isNamed($0, "Turn On") }
+row.map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
 let time = waitFor(5) { isListed() }
-check("both are held", kinds() == both)
-check("a click keeps the Mac awake", time != nil, "\(Int(time ?? 0)) ms")
+check("Turn On keeps the Mac awake", time != nil && kinds() == both, "\(Int(time ?? 0)) ms")
 picture("on")
-click(.left)
-check("a second click ends it", waitFor(5) { listed().isEmpty } != nil)
+check("Turn Off is there", choose("Turn Off"))
+check("it ends it", waitFor(5) { listed().isEmpty } != nil)
 
 check("a click with the right button opens the menu", openMenu())
 wait(0.5)
@@ -184,12 +257,13 @@ check("Mac is chosen", choose("Mac"))
 check("only the Mac is held", kinds() == ["PreventUserIdleSystemSleep"], "\(kinds())")
 check("Turn Off is chosen", choose("Turn Off"))
 check("nothing is held after it", listed().isEmpty)
+check("Mac and Display is chosen", choose("Mac and Display"))
 
 func subitem(_ parent: String, _ label: String?) -> Bool {
   guard openMenu(),
     let item = menuItems().first(where: { name($0) == parent }),
     let menu = children(item).first,
-    let choice = children(menu).first(where: { label == nil || name($0) == label })
+    let choice = children(menu).first(where: { label == nil || isNamed($0, label) })
   else { return false }
   let isDone = AXUIElementPerformAction(choice, kAXPressAction as CFString) == .success
   wait(0.5)
@@ -222,7 +296,7 @@ func restart(_ preferences: [String: any Encodable]) {
     let digits = data.map { String(format: "%02x", $0) }.joined()
     run("/usr/bin/defaults", ["write", identifier, key, "-data", digits])
   }
-  run("/usr/bin/open", ["/Applications/Naplater.app"])
+  run("/usr/bin/open", ["/Applications/naplater.app"])
   _ = waitFor(20) { statusItem() != nil }
   wait(1)
 }
@@ -236,11 +310,11 @@ try other.run()
 wait(1)
 check("the menu opens again", openMenu())
 picture("menu-others")
-check("it lists what another program holds", menuItems().contains { name($0) == "caffeinate" })
+check("it lists what another program holds", menuItems().contains { isNamed($0, "caffeinate") })
 other.terminate()
 check(
   "the open menu follows the end of it",
-  waitFor(10) { !menuItems().contains { name($0) == "caffeinate" } } != nil)
+  waitFor(10) { !menuItems().contains { isNamed($0, "caffeinate") } } != nil)
 escape()
 
 // MARK: Until something ends
@@ -266,14 +340,13 @@ restart(["programs": [Choice(id: "com.apple.TextEdit", name: "TextEdit")]])
 check("a program that does not run changes nothing", listed().isEmpty)
 open("TextEdit")
 check("a program that starts turns it on", waitFor(5) { kinds() == both } != nil)
-click(.left)
-check("a click ends it while the program runs", waitFor(5) { listed().isEmpty } != nil)
-click(.left)
-check("another click turns it on again", waitFor(5) { kinds() == both } != nil)
+check("Turn Off is chosen", choose("Turn Off"))
+check("it ends it while the program runs", waitFor(5) { listed().isEmpty } != nil)
+check("Turn On is chosen", choose("Turn On"))
+check("it is on again", waitFor(5) { kinds() == both } != nil)
 run("/usr/bin/pkill", ["-9", "-x", "TextEdit"])
 wait(2)
 check("the end of the program does not end what the user turned on", kinds() == both)
-click(.left)
 
 struct Hours: Encodable {
   let id = UUID()
@@ -297,6 +370,50 @@ check("a clock that is set ahead ends it", waitFor(5) { listed().isEmpty } != ni
 run("/usr/bin/sudo", ["sntp", "-sS", "time.apple.com"])
 check("the right time turns it on again", waitFor(10) { kinds() == both } != nil)
 
+// MARK: Commands
+
+let command = "/usr/local/bin/naplater"
+run("/usr/bin/sudo", ["mkdir", "-p", "/usr/local/bin"])
+run("/usr/bin/sudo", ["ln", "-sf", "/Applications/naplater.app/Contents/MacOS/naplater", command])
+
+func ask(_ arguments: [String]) -> (status: Int32, output: String) {
+  let process = Process()
+  process.executableURL = URL(filePath: command)
+  process.arguments = arguments
+  let pipe = Pipe()
+  process.standardOutput = pipe
+  process.standardError = pipe
+  try? process.run()
+  let output = try? pipe.fileHandleForReading.readToEnd()
+  process.waitUntilExit()
+  return (process.terminationStatus, String(decoding: output ?? Data(), as: UTF8.self))
+}
+
+restart([:])
+let length = ask(["2h"])
+check("a command keeps it awake", length.status == 0 && kinds() == both, "\(length)")
+let end = ask(["until", "18:00"])
+check("until a time", end.status == 0 && end.output.contains("left"), "\(end)")
+let waited = Process()
+waited.executableURL = URL(filePath: "/bin/sleep")
+waited.arguments = ["600"]
+try waited.run()
+let process = ask(["while", "\(waited.processIdentifier)"])
+check("while a process runs", process.status == 0 && process.output.contains("sleep"), "\(process)")
+waited.terminate()
+check("it is off after the end of the process", waitFor(5) { listed().isEmpty } != nil)
+print(ask(["status"]).output)
+print(ask(["status", "--json"]).output)
+let off = ask(["off"])
+check("off", off.status == 0 && off.output == "Off\n" && listed().isEmpty, "\(off)")
+if let running = running() { kill(running.processIdentifier, SIGKILL) }
+_ = waitFor { running() == nil }
+check("a killed application is off", ask(["status"]).output.hasPrefix("Off\n"))
+let opened = ask(["15m"])
+check("a command opens the application", opened.status == 0 && kinds() == both, "\(opened)")
+let wrong = ask(["2hh"])
+check("a mistake is wrong usage", wrong.status == 2)
+
 // MARK: Shortcut and settings
 
 struct Keys: Encodable {
@@ -313,13 +430,54 @@ for isDown in [true, false] {
   wait(0.05)
 }
 check("the shortcut turns it on", waitFor(5) { kinds() == both } != nil)
-click(.left)
 check("the settings open", choose("Settings…"))
 wait(1)
 picture("settings")
+func loginSwitch() -> AXUIElement? {
+  guard let running = running() else { return nil }
+  var rest = children(AXUIElementCreateApplication(running.processIdentifier))
+  while let element = rest.popLast() {
+    if attribute(element, kAXDescriptionAttribute) as? String == "Open at login"
+      || name(element) == "Open at login" && !(attribute(element, kAXValueAttribute) is String)
+    {
+      return element
+    }
+    rest += children(element)
+  }
+  return nil
+}
+func opensAtLogin() -> Bool? { loginSwitch().flatMap { attribute($0, kAXValueAttribute) as? Bool } }
+print("     open at login: \(opensAtLogin().map(String.init) ?? "not found")")
+loginSwitch().map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+wait(2)
+check("opening at login is on", opensAtLogin() == true)
+picture("settings-login")
+// The next version comes over this one, with the name in other letters.
+if let running = running() { kill(running.processIdentifier, SIGKILL) }
+run("/usr/bin/pkill", ["-9", "-x", "naplater"])
+run("/bin/mv", ["/Applications/naplater.app", "/Applications/Naplater.app"])
+let finder = run(
+  "/usr/bin/osascript",
+  [
+    "-e", "with timeout of 60 seconds", "-e",
+    "tell application \"Finder\" to duplicate (POSIX file \"\(CommandLine.arguments[1])/../new/naplater.app\" as alias) to (POSIX file \"/Applications\" as alias) with replacing",
+    "-e", "end timeout",
+  ])
+let installed = run("/bin/ls", ["/Applications"]).split(separator: "\n").filter {
+  $0.lowercased() == "naplater.app"
+}
+check("one application is left after an update", installed.count == 1, "\(installed) \(finder)")
+run("/usr/bin/open", ["/Applications/naplater.app"])
+_ = waitFor(20) { statusItem() != nil }
+wait(1)
+check("the settings open again", choose("Settings…"))
+wait(1)
+check("opening at login is still on", opensAtLogin() == true)
+loginSwitch().map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+wait(1)
 escape()
 
-click(.left)
+_ = choose("Turn On")
 check("it is on before the end of the program", waitFor(5) { !listed().isEmpty } != nil)
 if let running = running() { kill(running.processIdentifier, SIGKILL) }
 check("nothing is left when the program is killed", waitFor(5) { listed().isEmpty } != nil)

@@ -1,0 +1,258 @@
+import Foundation
+import NaplaterCore
+import Testing
+
+@MainActor
+struct LidTests {
+  let machine = FakeLidMachine()
+  let clock = FakeClock()
+
+  init() { machine.facts.power = Power(isOnBattery: true, level: 80) }
+
+  private final class Log {
+    var news: [LidNews] = []
+    var isFinished = false
+    var isLetGo = false
+    /// Without the process of the guard, which is that of the test.
+    var ended: LidEnd? {
+      if case .ended(let reason) = news.last { return reason }
+      return nil
+    }
+  }
+
+  private func start(limit: Int = 0, deadline: TimeInterval? = nil) -> (LidGuard, Log) {
+    let log = Log()
+    let lid = LidGuard(
+      limit: limit, deadline: deadline, machine: machine, clock: clock,
+      tell: { log.news.append($0) },
+      finish: {
+        log.isFinished = true
+        log.isLetGo = $0
+      })
+    lid.start()
+    return (lid, log)
+  }
+
+  @Test func closingTurnsTheDisplayOffOnce() {
+    let (lid, log) = start()
+    #expect(machine.isHeld && log.news == [.held(getpid())])
+    machine.change { $0.isClosed = true }
+    machine.change { $0.power?.level = 79 }
+    clock.pass(3600)
+    #expect(machine.done == ["hold", "display off"])
+    machine.change {
+      $0.isClosed = false
+      $0.isLocked = false
+    }
+    #expect(log.news == [.held(getpid()), .alone(true), .alone(false)])
+    machine.change { $0.isClosed = true }
+    #expect(machine.done.count == 3 && machine.isHeld)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func aMacThatDoesNotLockSleeps() {
+    machine.locks = false
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    clock.pass(4.9)
+    #expect(machine.isHeld)
+    clock.pass(0.2)
+    #expect(!machine.isHeld && log.ended == .unlocked)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func whoeverUnlocksItLaterMayGoOn() {
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    machine.change { $0.isLocked = true }
+    machine.change { $0.isLocked = false }
+    clock.pass(100)
+    #expect(machine.isHeld && log.ended == nil)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test(arguments: [(0, 10), (5, 10), (10, 10), (30, 30)])
+  func aClosedMacAlwaysHasALimit(chosen: Int, least: Int) {
+    let (lid, log) = start(limit: chosen)
+    machine.change { $0.power?.level = 1 }
+    #expect(machine.isHeld)
+    machine.change { $0.power?.level = least }
+    machine.change { $0.isClosed = true }
+    #expect(machine.isHeld)
+    machine.change { $0.power?.level = least - 1 }
+    #expect(!machine.isHeld && log.ended == .battery)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func onTheChargerTheLevelDoesNotCount() {
+    let (lid, _) = start()
+    machine.facts.power = Power(isOnBattery: false, level: 3)
+    machine.change { $0.isClosed = true }
+    #expect(machine.isHeld)
+    machine.change { $0.power?.isOnBattery = true }
+    #expect(!machine.isHeld)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func aBatteryThatCannotBeReadIsEmpty() {
+    machine.facts.power = nil
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    #expect(!machine.isHeld && log.ended == .battery)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func heatEndsItOnlyWhenClosed() {
+    let (lid, log) = start()
+    machine.change { $0.isHot = true }
+    #expect(machine.isHeld)
+    machine.change { $0.isClosed = true }
+    #expect(!machine.isHeld && log.ended == .heat)
+    #expect(!machine.done.contains("display off"))
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func whoWorksAtAnotherDisplayIsLeftAlone() {
+    machine.facts.power = Power(isOnBattery: false, level: 100)
+    machine.facts.hasOutsideDisplay = true
+    let (lid, _) = start()
+    machine.change { $0.isClosed = true }
+    machine.change { $0.isHot = true }
+    #expect(machine.done == ["hold"])
+    machine.change { $0.isHot = false }
+    machine.change { $0.hasOutsideDisplay = false }
+    clock.pass(2)
+    #expect(machine.done == ["hold", "display off"])
+    withExtendedLifetime(lid) {}
+  }
+
+  /// The lid was closed before, and somebody works at a display. On a charger and on battery.
+  @Test(arguments: [false, true])
+  func turnedOnAtAnotherDisplayNothingGoesOff(isOnBattery: Bool) {
+    machine.facts.power = Power(isOnBattery: isOnBattery, level: 80)
+    machine.facts.hasOutsideDisplay = true
+    machine.facts.isClosed = true
+    let (lid, log) = start()
+    machine.change { $0.power?.level = 79 }
+    clock.pass(3600)
+    #expect(machine.done == ["hold"])
+    #expect(log.news == [.held(getpid())])
+    // Switched to another input, and back again.
+    machine.change { $0.hasOutsideDisplay = false }
+    clock.pass(1)
+    machine.change { $0.hasOutsideDisplay = true }
+    clock.pass(60)
+    #expect(machine.done == ["hold"])
+    #expect(log.news == [.held(getpid())])
+    machine.change { $0.hasOutsideDisplay = false }
+    #expect(machine.done == ["hold"])
+    clock.pass(2)
+    #expect(machine.done == ["hold", "display off"])
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func onBatteryTheLimitsCountAtAnotherDisplayToo() {
+    machine.facts.hasOutsideDisplay = true
+    machine.facts.isClosed = true
+    let (lid, log) = start()
+    machine.change { $0.power?.level = 9 }
+    #expect(!machine.isHeld && log.ended == .battery)
+    clock.pass(5)
+    #expect(machine.done.last == "sleep")
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func theDeadlineCountsWithoutTheApplication() {
+    let (lid, log) = start(deadline: clock.now.uptime + 60)
+    machine.change { $0.isClosed = true }
+    clock.pass(4)
+    clock.pass(56)
+    #expect(!machine.isHeld && log.ended == .time)
+    withExtendedLifetime(lid) {}
+  }
+
+  /// Something else may keep the Mac awake, but not in a bag.
+  @Test func aClosedMacIsPutToSleepAfterTheEnd() {
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    lid.end(.gone)
+    #expect(!machine.isHeld && !log.isFinished)
+    lid.end(.time)
+    #expect(log.ended == .gone)
+    clock.pass(5)
+    #expect(machine.done.last == "sleep" && log.isFinished)
+  }
+
+  @Test func anOpenMacStaysAwakeAfterTheEnd() {
+    let (lid, log) = start()
+    lid.end(.gone)
+    #expect(log.isFinished && machine.done == ["hold", "let go"])
+    let (other, second) = start()
+    machine.change { $0.isClosed = true }
+    other.end(.gone)
+    machine.change { $0.isClosed = false }
+    clock.pass(5)
+    #expect(second.isFinished && !machine.done.contains("sleep"))
+  }
+
+  @Test func nothingHoldsItAgainAfterTheEnd() {
+    let (lid, _) = start()
+    machine.change { $0.isClosed = true }
+    lid.end(.gone)
+    machine.change { $0.isLocked = false }
+    #expect(!machine.isHeld)
+  }
+
+  @Test func aLidThatIsNotTakenBackIsNoGoodEnd() {
+    let (lid, log) = start()
+    machine.refuses = true
+    lid.end(.gone)
+    #expect(log.isFinished && !log.isLetGo)
+    machine.refuses = false
+    let (other, second) = start()
+    other.end(.gone)
+    #expect(second.isFinished && second.isLetGo)
+  }
+
+  @Test func saysWhenMacOSRefusesOrSleepsAnyway() {
+    let (lid, log) = start()
+    machine.fellAsleep()
+    #expect(log.news.last == .slept)
+    machine.refuses = true
+    machine.change { $0.isClosed = true }
+    #expect(log.ended == .refused)
+    let (other, second) = start()
+    #expect(second.news == [.ended(.refused)])
+    withExtendedLifetime((lid, other)) {}
+  }
+
+  /// launchd starts a new guard after both were killed. The application is gone before it begins.
+  @Test func aGuardThatComesTooLateHoldsNothing() {
+    machine.facts.isClosed = true
+    var isFinished = false
+    let lid = LidGuard(
+      limit: 10, deadline: nil, machine: machine, clock: clock, tell: { _ in },
+      finish: { isFinished = $0 })
+    lid.end(.gone)
+    lid.start()
+    #expect(!machine.isHeld)
+    clock.pass(5)
+    #expect(machine.done.last == "sleep" && !machine.isHeld && isFinished)
+  }
+
+  /// The list of displays may follow the lid a moment later, and nothing tells of it.
+  @Test func looksAgainAMomentLater() {
+    machine.facts.power = Power(isOnBattery: false, level: 100)
+    machine.facts.hasOutsideDisplay = true
+    let (lid, _) = start()
+    machine.change { $0.isClosed = true }
+    machine.facts.hasOutsideDisplay = false
+    #expect(!machine.done.contains("display off"))
+    clock.pass(2)
+    clock.pass(2)
+    #expect(machine.done.contains("display off"))
+    clock.pass(60)
+    #expect(clock.plannedIn == nil)
+    withExtendedLifetime(lid) {}
+  }
+}

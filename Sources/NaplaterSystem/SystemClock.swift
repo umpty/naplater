@@ -7,7 +7,6 @@ package import NaplaterCore
 package final class SystemClock: Clock {
   private static let slack = Duration.milliseconds(200)
   private let clock = ContinuousClock()
-  private let start = ContinuousClock.now
   private var planned: Task<Void, Never>?
   private var observers: [Task<Void, Never>] = []
   package var jumped: () -> Void = {}
@@ -21,7 +20,7 @@ package final class SystemClock: Clock {
   }
 
   package var now: Moment {
-    Moment(date: Date(), uptime: start.duration(to: clock.now) / .seconds(1))
+    Moment(date: Date(), uptime: TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9)
   }
 
   package func call(after delay: TimeInterval?, _ action: @escaping @MainActor () -> Void) {

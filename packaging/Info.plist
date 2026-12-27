@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Naplater</string>
+  <string>naplater</string>
   <key>CFBundleIdentifier</key>
   <string>io.github.umpty.naplater</string>
   <key>CFBundleExecutable</key>

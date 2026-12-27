@@ -37,6 +37,16 @@ package enum Words {
     }
   }
 
+  /// What there is to say about the closed lid, which is nothing when all is well.
+  package static func lid(_ lid: Lid) -> String? {
+    if lid.isStarting { return "Starting" }
+    if lid.isWanted, !lid.isHeld { return "Not confirmed. Turn it off and on" }
+    if lid.isWanted, lid.isUnlocked { return "Will sleep: password is not asked immediately" }
+    return lid.note.map { note in
+      ([note.words] + [note.date.map(time)].compactMap(\.self)).joined(separator: ", ")
+    }
+  }
+
   /// When something began: the time today, with the day before that.
   package static func since(_ start: Date, now: Date, _ calendar: Calendar = .current) -> String {
     calendar.isDate(start, inSameDayAs: now)
@@ -46,9 +56,10 @@ package enum Words {
 
   /// Why something else keeps the Mac awake, and since when.
   package static func holder(_ holder: Holder, now: Date) -> String {
-    let what = holder.reasons.isEmpty ? [holder.keepsDisplay ? "Display" : "Mac"] : holder.reasons
-    return (what + [holder.since.map { since($0, now: now) }].compactMap(\.self))
+    let what = holder.reasons.isEmpty && holder.keepsDisplay ? ["Display"] : holder.reasons
+    let text = (what + [holder.since.map { since($0, now: now) }].compactMap(\.self))
       .joined(separator: ", ")
+    return text.prefix(1).uppercased() + text.dropFirst()
   }
 
   package static func length(_ length: Length) -> String {
