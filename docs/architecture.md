@@ -57,6 +57,8 @@ Whether the Mac is kept awake is never stored. After a restart it is off.
 
 **A command.** The program finds words on its command line, reads them, and sends one request to the socket. When nobody answers, it opens the application and tries again for 15 seconds. The application does what the menu would do and answers with what macOS lists. The command then reads the list itself, and only when both say the same it exits with 0. Without the application, `status` still lists what keeps the Mac awake.
 
+**After the start.** `hdiutil` says which images are mounted. When the application runs from one of its own, it offers to move itself to Applications, and the version that was there goes to the bin. When it runs from anywhere else, it ejects its own images, without force. It knows them by the name of their volume and reads nothing on them, which could need a permission.
+
 **The clock is changed, or the Mac wakes up.** The end is compared again with both clocks, and macOS gets a new limit when that differs by more than a second.
 
 ## Threats

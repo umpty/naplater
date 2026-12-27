@@ -17,14 +17,12 @@ package final class LidProcess {
     else { return nil }
     let deadline = TimeInterval(words[2])
     guard deadline?.isFinite ?? (words[2] == "-") else { return nil }
+    let mail = Mail(socket: socket)
     guardian = LidGuard(
       limit: limit, deadline: deadline, machine: machine, clock: SystemClock(),
-      tell: { news in
-        // The application may be the one that hangs, so nobody waits for it here.
-        Thread.detachNewThread { _ = try? socket.send(Request(.lidNews(news))) }
-      },
+      tell: { mail.send($0) },
       // launchd starts it again after anything but 0.
-      finish: { exit($0 ? 0 : 1) })
+      finish: { mail.finish(with: $0 ? 0 : 1) })
     around.watch(application) { [guardian] in guardian.end(.gone) }
     listenToSignals()
     watchProgram()
@@ -62,6 +60,39 @@ package final class LidProcess {
       }
       source.resume()
       sources.append(source)
+    }
+  }
+}
+
+/// Messages to the application, in their order. It may be the one that hangs, so nothing here waits for it for long.
+@MainActor
+private final class Mail {
+  private static let patience = Duration.seconds(3)
+  private let socket: ControlSocket
+  private var last: Task<Void, Never>?
+
+  init(socket: ControlSocket) { self.socket = socket }
+
+  func send(_ news: LidNews) {
+    last = Task { [socket, last] in
+      await last?.value
+      await Self.send(news, to: socket)
+    }
+  }
+
+  @concurrent private static func send(_ news: LidNews, to socket: ControlSocket) async {
+    _ = try? socket.send(Request(.lidNews(news)))
+  }
+
+  /// The lid counts again by now, so there is time to say why.
+  func finish(with status: Int32) {
+    Task {
+      await last?.value
+      exit(status)
+    }
+    Task {
+      try? await Task.sleep(for: Self.patience)
+      exit(status)
     }
   }
 }

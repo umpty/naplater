@@ -136,6 +136,59 @@ func choose(_ label: String) -> Bool {
   return isDone
 }
 
+// MARK: Disk images
+
+func volumes() -> [String] {
+  run("/bin/ls", ["/Volumes"]).split(separator: "\n").map(String.init)
+    .filter { $0.lowercased().hasPrefix("naplater") }
+}
+
+func place() -> String { running()?.bundleURL?.path ?? "" }
+
+if out.lastPathComponent == "images" {
+  let image = CommandLine.arguments[2]
+  let copy = FileManager.default.temporaryDirectory.appending(path: "again.dmg").path
+  run("/bin/cp", [image, copy])
+  run("/usr/bin/hdiutil", ["attach", "-quiet", image])
+  run("/usr/bin/hdiutil", ["attach", "-quiet", copy])
+  check("two images are mounted", volumes().count == 2, "\(volumes())")
+  run("/usr/bin/open", ["/Applications/naplater.app"])
+  wait(4)
+  picture("installed")
+  check(
+    "the installed application ejects both", waitFor(20) { volumes().isEmpty } != nil,
+    "\(volumes())")
+  if let running = running() { running.terminate() }
+  _ = waitFor(10) { running() == nil }
+
+  run("/usr/bin/hdiutil", ["attach", "-quiet", image])
+  run("/usr/bin/open", ["/Volumes/naplater/naplater.app"])
+  wait(4)
+  picture("move")
+  check("it runs from the image", place().hasPrefix("/Volumes/"), place())
+  func button(_ label: String) -> AXUIElement? {
+    guard let running = running() else { return nil }
+    var rest = children(AXUIElementCreateApplication(running.processIdentifier))
+    while let element = rest.popLast() {
+      if name(element) == label { return element }
+      rest += children(element)
+    }
+    return nil
+  }
+  let move = button("Move")
+  check("it offers to move", move != nil)
+  move.map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+  check(
+    "the one in Applications runs", waitFor(30) { place().hasPrefix("/Applications/") } != nil,
+    place())
+  check("and the image is ejected", waitFor(30) { volumes().isEmpty } != nil, "\(volumes())")
+  wait(1)
+  picture("moved")
+  if let running = running() { running.terminate() }
+  _ = waitFor(10) { running() == nil }
+  exit(failures == 0 ? 0 : 1)
+}
+
 // MARK: Lock
 
 if out.lastPathComponent == "lock" {

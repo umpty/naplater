@@ -41,6 +41,38 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     } catch {
       Logger().error("no commands: \(error)")
     }
+    Task { await tidyUp() }
+  }
+
+  /// An image that stays mounted shows the application twice, and one that is opened from it is gone with it.
+  private func tidyUp() async {
+    let bundle = Bundle.main.bundleURL
+    let images = await DiskImages.mounted()
+    switch Installation(bundle: bundle.path(percentEncoded: false), images: images) {
+    case .eject(let places): await DiskImages.eject(places)
+    case .move: await offerToMove(bundle)
+    }
+  }
+
+  private func offerToMove(_ bundle: URL) async {
+    let question = NSAlert()
+    question.messageText = "Move naplater to Applications?"
+    question.addButton(withTitle: "Move")
+    question.addButton(withTitle: "Not Now")
+    NSApp.activate()
+    guard question.runModal() == .alertFirstButtonReturn else { return }
+    do {
+      let place = try await DiskImages.install(bundle, in: .applicationDirectory)
+      let configuration = NSWorkspace.OpenConfiguration()
+      configuration.createsNewApplicationInstance = true
+      // The new copy ends this one, and then ejects the image.
+      try await NSWorkspace.shared.openApplication(at: place, configuration: configuration)
+    } catch {
+      let answer = NSAlert()
+      answer.messageText = "Could not move naplater"
+      answer.informativeText = "Drag it to Applications."
+      answer.runModal()
+    }
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

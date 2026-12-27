@@ -8,7 +8,7 @@ Not released yet.
 
 ## Install and update
 
-Needs macOS 15 or newer. Open the disk image and drag naplater to Applications. To update, quit naplater first and do the same.
+Needs macOS 15 or newer. Open the disk image and drag naplater to Applications. To update, quit naplater first and do the same. Opened from the disk image, naplater offers to move itself, and once it is installed it ejects the image.
 
 The application is not signed with an Apple certificate. When the disk image was downloaded with a browser, macOS refuses the first start: open System Settings, Privacy & Security, and click Open Anyway.
 

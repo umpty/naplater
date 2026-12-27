@@ -144,6 +144,41 @@ struct SystemTests {
     #expect(lid.facts.power == SystemSurroundings().power)
   }
 
+  @Test func readsTheMountedImages() async throws {
+    let answer = """
+      <plist version="1.0"><dict><key>images</key><array><dict>
+      <key>writeable</key><false/><key>system-entities</key><array>
+      <dict><key>dev-entry</key><string>/dev/disk4</string></dict>
+      <dict><key>mount-point</key><string>/Volumes/naplater</string></dict>
+      </array></dict><dict/></array></dict></plist>
+      """
+    #expect(
+      DiskImages.images(in: Data(answer.utf8)) == [
+        MountedImage(isWriteable: false, places: ["/Volumes/naplater"]),
+        MountedImage(isWriteable: true, places: []),
+      ])
+    #expect(DiskImages.images(in: Data("nonsense".utf8)).isEmpty)
+    await DiskImages.eject([])
+  }
+
+  @Test func installsInTheirPlace() async throws {
+    let folder = URL(filePath: "/tmp/naplater-\(UUID().uuidString.prefix(8))")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let bundle = folder.appending(path: "image/naplater.app")
+    let place = folder.appending(path: "Applications")
+    for folder in [bundle, place] {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    try Data("new".utf8).write(to: bundle.appending(path: "version"))
+    let installed = try await DiskImages.install(bundle, in: place)
+    #expect(try String(contentsOf: installed.appending(path: "version"), encoding: .utf8) == "new")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: place.path) == ["naplater.app"])
+    await #expect(throws: (any Error).self) {
+      try await DiskImages.install(folder.appending(path: "nothing.app"), in: place)
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: place.path) == ["naplater.app"])
+  }
+
   @Test func readsWhenThePasswordIsAskedFor() async {
     let start = "2026-12-27 18:48:23.787 sysadminctl[57374:1626986] "
     #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is immediate") == true)

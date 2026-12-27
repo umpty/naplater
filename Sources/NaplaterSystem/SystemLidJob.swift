@@ -1,7 +1,6 @@
 package import Foundation
 package import NaplaterCore
 import OSLog
-import Synchronization
 
 /// The guard as a job of launchd, which starts it again when somebody kills it. It is known to launchd only until the
 /// user logs out, and never starts by itself.
@@ -54,7 +53,7 @@ package final class SystemLidJob: LidJob {
 
   package func locksAtOnce() async -> Bool? {
     let program = URL(filePath: "/usr/sbin/sysadminctl")
-    let answer = try? await Launchd.run(program, ["-screenLock", "status"])
+    let answer = try? await Launch.run(program, ["-screenLock", "status"])
     return answer.flatMap { Self.locksAtOnce($0.text) }
   }
 
@@ -164,40 +163,7 @@ private struct Launchd: Sendable {
   }
 
   private func run(_ arguments: [String]) async throws -> (status: Int32, text: String) {
-    let (status, text) = try await Self.run(Self.program, arguments)
+    let (status, text) = try await Launch.run(Self.program, arguments)
     return (status, text.shown)
-  }
-
-  /// Runs a program without holding up a thread. The text is what it says beside its output.
-  @concurrent static func run(_ program: URL, _ arguments: [String]) async throws
-    -> (status: Int32, text: String)
-  {
-    let process = Process()
-    process.executableURL = program
-    process.arguments = arguments
-    let errors = Pipe()
-    let text = Mutex(Data())
-    process.standardOutput = FileHandle.nullDevice
-    process.standardError = errors
-    errors.fileHandleForReading.readabilityHandler = { handle in
-      let data = handle.availableData
-      if data.isEmpty { handle.readabilityHandler = nil }
-      text.withLock { $0.append(data) }
-    }
-    let status = try await withCheckedThrowingContinuation {
-      (done: CheckedContinuation<Int32, any Error>) in
-      process.terminationHandler = { done.resume(returning: $0.terminationStatus) }
-      do { try process.run() } catch {
-        process.terminationHandler = nil
-        done.resume(throwing: error)
-      }
-    }
-    // The program can end before its last words were read here.
-    for _ in 0..<mostAttempts where errors.fileHandleForReading.readabilityHandler != nil {
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    errors.fileHandleForReading.readabilityHandler = nil
-    let said = String(decoding: text.withLock { $0 }, as: UTF8.self)
-    return (status, said.trimmingCharacters(in: .whitespacesAndNewlines))
   }
 }
