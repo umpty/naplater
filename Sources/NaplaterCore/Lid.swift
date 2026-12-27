@@ -133,16 +133,17 @@ package final class LidGuard {
   private let machine: any LidMachine
   private let clock: any Clock
   private let tell: (LidNews) -> Void
-  private let finish: () -> Void
+  private let finish: (Bool) -> Void
   private var isAlone = false
   private var hasEnded = false
   /// Something changed, and what follows from it may not be seen yet.
   private var looksAgain = false
 
-  /// `deadline` is on the clock that goes on while the Mac sleeps.
+  /// `deadline` is on the clock that goes on while the Mac sleeps. `finish` hears whether macOS took the lid back. When
+  /// not, somebody has to try again.
   package init(
     limit: Int, deadline: TimeInterval?, machine: any LidMachine, clock: any Clock,
-    tell: @escaping (LidNews) -> Void, finish: @escaping () -> Void
+    tell: @escaping (LidNews) -> Void, finish: @escaping (Bool) -> Void
   ) {
     rules = LidRules(limit: limit)
     self.deadline = deadline
@@ -192,16 +193,17 @@ package final class LidGuard {
   package func end(_ reason: LidEnd) {
     guard !hasEnded else { return }
     hasEnded = true
-    _ = machine.hold(false)
+    // One that refuses both ways holds nothing.
+    let isLetGo = machine.hold(false) || reason == .refused
     tell(.ended(reason))
     guard machine.facts.isAtRisk else {
       clock.call(after: nil) {}
-      return finish()
+      return finish(isLetGo)
     }
     clock.call(after: Self.sleepDelay) { [self] in
-      _ = machine.hold(false)
+      let isLetGo = machine.hold(false) || reason == .refused
       if machine.facts.isAtRisk { machine.sleep() }
-      finish()
+      finish(isLetGo)
     }
   }
 

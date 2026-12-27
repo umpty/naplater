@@ -23,7 +23,8 @@ package final class LidProcess {
         // The application may be the one that hangs, so nobody waits for it here.
         Thread.detachNewThread { _ = try? socket.send(Request(.lidNews(news))) }
       },
-      finish: { exit(0) })
+      // launchd starts it again after anything but 0.
+      finish: { exit($0 ? 0 : 1) })
     around.watch(application) { [guardian] in guardian.end(.gone) }
     listenToSignals()
     watchProgram()
@@ -38,8 +39,7 @@ package final class LidProcess {
       let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
       source.setEventHandler { [machine] in
         MainActor.assumeIsolated {
-          _ = machine.hold(false)
-          exit(0)
+          exit(machine.hold(false) ? 0 : 1)
         }
       }
       source.resume()

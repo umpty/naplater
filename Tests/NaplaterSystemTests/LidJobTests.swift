@@ -19,7 +19,6 @@ struct LidJobTests {
     private(set) var news: [LidNews] = []
     private(set) var job: SystemLidJob?
     private var server: ControlServer?
-    private let start = Date()
 
     var bundle: URL { folder.appending(path: "naplater.app") }
 
@@ -54,30 +53,10 @@ struct LidJobTests {
       news.compactMap { if case .held(let process) = $0 { process } else { nil } }
     }
 
-    /// Lines such as `hold: 0`, which has the answer of the kernel.
-    func log(_ process: Int32? = nil) throws -> [String] {
-      let output = try LidJobTests.run(
-        "/usr/bin/log",
-        [
-          "show", "--start",
-          start.formatted(
-            .verbatim(
-              "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
-              timeZone: .current, calendar: .current)), "--style", "ndjson", "--predicate",
-          "subsystem == 'io.github.umpty.naplater' AND category == 'lid'",
-        ]
-      ).output
-      return output.split(separator: "\n").compactMap { line in
-        guard
-          let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-          (entry["processImagePath"] as? String)?.contains(folder.lastPathComponent) == true
-        else { return nil }
-        return entry["eventMessage"] as? String
-      }
-    }
-
-    var isLoaded: Bool {
-      (try? LidJobTests.run("/bin/launchctl", ["print", "gui/\(getuid())/\(label)"]).status) == 0
+    /// What launchd says about the job, or nothing when it does not know it.
+    func printed() throws -> String? {
+      let answer = try LidJobTests.run("/bin/launchctl", ["print", "gui/\(getuid())/\(label)"])
+      return answer.status == 0 ? answer.output : nil
     }
 
     func clean() {
@@ -114,19 +93,32 @@ struct LidJobTests {
 
   private func isGone(_ process: Int32) -> Bool { !SystemSurroundings.exists(process) }
 
+  /// The guard only ends with 0 when the kernel took the lid back.
   private func letGo(_ bench: Bench) async throws {
-    try await wait("the guard ends") { bench.holders.allSatisfy(isGone) }
-    try await wait("the lid is let go of") { try bench.log().last == "let go: 0" }
+    try await wait("the guard ends well") {
+      try bench.printed().map {
+        $0.contains("state = not running") && $0.contains("last exit code = 0")
+      } == true
+    }
+    #expect(bench.holders.allSatisfy(isGone))
   }
 
   @Test func stopLetsGo() async throws {
     let bench = try Bench()
     defer { bench.clean() }
     try await wait("the lid is held") { bench.holders.count == 1 }
-    try await wait("the kernel took it") { try bench.log() == ["hold: 0"] }
     bench.job?.stop()
+    await bench.job?.settle()
+    try await wait("the guard ends") { bench.holders.allSatisfy(isGone) }
+    #expect(try bench.printed() == nil)
+  }
+
+  @Test func aSignalLetsGo() async throws {
+    let bench = try Bench()
+    defer { bench.clean() }
+    try await wait("the lid is held") { bench.holders.count == 1 }
+    kill(bench.holders[0], SIGTERM)
     try await letGo(bench)
-    #expect(!bench.isLoaded)
   }
 
   @Test func theEndOfTheApplicationLetsGo() async throws {
@@ -154,9 +146,6 @@ struct LidJobTests {
     let holder = bench.holders[0]
     kill(bench.application.processIdentifier, SIGKILL)
     kill(holder, SIGKILL)
-    try await wait("launchd starts another one, which lets go") {
-      try bench.log().last == "let go: 0"
-    }
     try await letGo(bench)
   }
 

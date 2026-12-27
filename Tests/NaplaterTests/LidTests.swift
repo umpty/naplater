@@ -12,6 +12,7 @@ struct LidTests {
   private final class Log {
     var news: [LidNews] = []
     var isFinished = false
+    var isLetGo = false
     /// Without the process of the guard, which is that of the test.
     var ended: LidEnd? {
       if case .ended(let reason) = news.last { return reason }
@@ -23,7 +24,11 @@ struct LidTests {
     let log = Log()
     let lid = LidGuard(
       limit: limit, deadline: deadline, machine: machine, clock: clock,
-      tell: { log.news.append($0) }, finish: { log.isFinished = true })
+      tell: { log.news.append($0) },
+      finish: {
+        log.isFinished = true
+        log.isLetGo = $0
+      })
     lid.start()
     return (lid, log)
   }
@@ -198,6 +203,17 @@ struct LidTests {
     #expect(!machine.isHeld)
   }
 
+  @Test func aLidThatIsNotTakenBackIsNoGoodEnd() {
+    let (lid, log) = start()
+    machine.refuses = true
+    lid.end(.gone)
+    #expect(log.isFinished && !log.isLetGo)
+    machine.refuses = false
+    let (other, second) = start()
+    other.end(.gone)
+    #expect(second.isFinished && second.isLetGo)
+  }
+
   @Test func saysWhenMacOSRefusesOrSleepsAnyway() {
     let (lid, log) = start()
     machine.fellAsleep()
@@ -216,7 +232,7 @@ struct LidTests {
     var isFinished = false
     let lid = LidGuard(
       limit: 10, deadline: nil, machine: machine, clock: clock, tell: { _ in },
-      finish: { isFinished = true })
+      finish: { isFinished = $0 })
     lid.end(.gone)
     lid.start()
     #expect(!machine.isHeld)
