@@ -1,4 +1,4 @@
-import Foundation
+package import Foundation
 package import NaplaterCore
 
 package enum ControlProblem: Error, Equatable {
@@ -17,6 +17,8 @@ package struct ControlSocket: Sendable {
 
   package init(path: String) { self.path = path }
 
+  package var folder: URL { URL(filePath: path).deletingLastPathComponent() }
+
   package static var standard: ControlSocket {
     let folder = URL.applicationSupportDirectory.appending(path: "Naplater")
     return ControlSocket(path: folder.appending(path: "control").path(percentEncoded: false))
@@ -31,18 +33,17 @@ package struct ControlSocket: Sendable {
     try Self.write(JSONEncoder().encode(request), to: connection)
     shutdown(connection, SHUT_WR)
     guard let data = Self.read(from: connection) else {
-      throw ControlProblem.failed("Naplater does not answer")
+      throw ControlProblem.failed("naplater does not answer")
     }
     guard let report = try? JSONDecoder().decode(Report.self, from: data) else {
       throw ControlProblem.failed(
-        "The Naplater that runs has another version, quit it and open it again")
+        "The naplater that runs has another version, quit it and open it again")
     }
     return report
   }
 
   /// Takes the place, also from a copy that is gone.
   fileprivate func listen() throws -> Int32 {
-    let folder = URL(filePath: path).deletingLastPathComponent()
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     try FileManager.default.setAttributes(

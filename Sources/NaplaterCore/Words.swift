@@ -37,6 +37,12 @@ package enum Words {
     }
   }
 
+  /// What there is to say about the closed lid, which is nothing when all is well.
+  package static func lid(_ lid: Lid) -> String? {
+    if lid.isWanted, !lid.isHeld { return "Not confirmed" }
+    return lid.note.map { "\($0.words), \(time($0.date))" }
+  }
+
   /// When something began: the time today, with the day before that.
   package static func since(_ start: Date, now: Date, _ calendar: Calendar = .current) -> String {
     calendar.isDate(start, inSameDayAs: now)

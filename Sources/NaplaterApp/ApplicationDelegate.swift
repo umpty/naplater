@@ -15,6 +15,9 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     application = Application(
       Host(
         assertions: SystemAssertions(), clock: clock, around: SystemSurroundings(),
+        lidJob: SystemLidJob(
+          program: Bundle.main.executableURL ?? Bundle.main.bundleURL,
+          folder: ControlSocket.standard.folder),
         programs: SystemPrograms(), hotKeys: CarbonHotKeys(), login: SystemLoginItem(),
         defaults: UserDefaults.standard, character: { KeyboardMap.current.character(for: $0) }))
     super.init()
@@ -36,6 +39,10 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     } catch {
       Logger().error("no commands: \(error)")
     }
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    application.keeper.letGoOfLid()
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool

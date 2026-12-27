@@ -12,6 +12,14 @@ private final class NoStorage: PreferencesStorage {
 }
 
 @MainActor
+private final class NoLid: LidJob {
+  let hasLid = false
+  func start(limit: Int, deadline: TimeInterval?) {}
+  func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) {}
+  func stop() {}
+}
+
+@MainActor
 @Suite(.serialized)
 struct SystemTests {
   /// What `pmset`, a program of its own, says about this process.
@@ -31,7 +39,7 @@ struct SystemTests {
   @Test func agreesWithPmset() throws {
     let assertions = SystemAssertions()
     let keeper = Keeper(
-      assertions: assertions, clock: SystemClock(), around: SystemSurroundings(),
+      assertions: assertions, clock: SystemClock(), around: SystemSurroundings(), lidJob: NoLid(),
       store: PreferencesStore(defaults: NoStorage()))
     keeper.turnOn(.seconds(120))
     #expect(keeper.state != .unconfirmed)
@@ -39,8 +47,8 @@ struct SystemTests {
     #expect(Set(mine.map(\.type)) == Set(Assertion.Kind.allCases.map(\.rawValue)))
     #expect(mine.allSatisfy { (1...125).contains($0.timeLeft ?? 0) })
     let seen = try pmset()
-    #expect(seen.contains("PreventUserIdleSystemSleep named: \"Naplater\""))
-    #expect(seen.contains("PreventUserIdleDisplaySleep named: \"Naplater\""))
+    #expect(seen.contains("PreventUserIdleSystemSleep named: \"naplater\""))
+    #expect(seen.contains("PreventUserIdleDisplaySleep named: \"naplater\""))
     keeper.turnOff()
     #expect(keeper.state == .off)
     #expect(try pmset().isEmpty)
@@ -48,7 +56,7 @@ struct SystemTests {
 
   @Test func theSystemEndsItWithoutUs() async throws {
     let assertions = SystemAssertions()
-    let id = try assertions.hold(.system, name: "Naplater", limit: 1)
+    let id = try assertions.hold(.system, name: "naplater", limit: 1)
     let isListed = { assertions.list()?.contains { $0.id == id } }
     #expect(isListed() == true)
     let start = ContinuousClock.now
@@ -114,6 +122,25 @@ struct SystemTests {
     }
   }
 
+  /// Only looks. Holding the lid would change how this Mac sleeps, see `LidJobTests`.
+  @Test func seesTheLidAsTheKernelDoes() throws {
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/sbin/ioreg")
+    process.arguments = ["-r", "-d", "1", "-c", "IOPMrootDomain"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    let text = String(
+      decoding: try pipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+    process.waitUntilExit()
+    let lid = SystemLid()
+    let job = SystemLidJob(
+      program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"), label: "none")
+    #expect(job.hasLid == text.contains("\"AppleClamshellState\""))
+    #expect(lid.facts.isClosed == text.contains("\"AppleClamshellState\" = Yes"))
+    #expect(lid.facts.power == SystemSurroundings().power)
+  }
+
   @Test func readsTheBattery() {
     let battery: [String: Any] = [
       "Type": "InternalBattery", "Is Present": true, "Current Capacity": 40, "Max Capacity": 80,
@@ -177,6 +204,17 @@ struct SystemTests {
     #expect(CarbonHotKeys.carbon([.command, .control, .option, .shift]) == 256 | 4096 | 2048 | 512)
   }
 
+  /// With keys that no keyboard of a Mac has together, so that nobody misses them for that moment.
+  @Test func aShortcutThatIsTakenIsRefused() throws {
+    let keys = CarbonHotKeys()
+    let shortcut = Shortcut(
+      keyCode: 90, character: nil, modifiers: [.command, .control, .option, .shift])
+    let first = try keys.register(shortcut) {}.get()
+    #expect(throws: ShortcutProblem.usedByApplication) { try keys.register(shortcut) {}.get() }
+    first.release()
+    try keys.register(shortcut) {}.get().release()
+  }
+
   @Test func theClockCallsOnce() async {
     let clock = SystemClock()
     let before = clock.now
@@ -212,6 +250,10 @@ struct SystemTests {
     let wrong = try run(["nonsense"])
     #expect(wrong.status == 2)
     #expect(wrong.output.contains("USAGE"))
+    // Without the words of launchd it must not touch the lid.
+    for words in [[], ["1"], ["0", "10", "-"], ["1", "101", "-"], ["1", "10", "nan"]] {
+      #expect(try run(["lid-guard"] + words).status == 2)
+    }
   }
 }
 

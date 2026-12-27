@@ -74,6 +74,7 @@ package struct Host {
   package let assertions: any Assertions
   package let clock: any Clock
   package let around: any Surroundings
+  package let lidJob: any LidJob
   package let programs: any Programs
   package let hotKeys: any HotKeys
   package let login: any LoginItem
@@ -83,13 +84,14 @@ package struct Host {
   package var present: (NSWindow) -> Void = { $0.present() }
 
   package init(
-    assertions: any Assertions, clock: any Clock, around: any Surroundings,
+    assertions: any Assertions, clock: any Clock, around: any Surroundings, lidJob: any LidJob,
     programs: any Programs, hotKeys: any HotKeys, login: any LoginItem,
     defaults: any PreferencesStorage, character: @escaping (UInt16) -> String?
   ) {
     self.assertions = assertions
     self.clock = clock
     self.around = around
+    self.lidJob = lidJob
     self.programs = programs
     self.hotKeys = hotKeys
     self.login = login

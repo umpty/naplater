@@ -37,13 +37,16 @@ struct CommandTests {
     #expect(try parse("while 412") == .waitFor(412))
     #expect(try parse("nonsense --help") == .help)
     #expect(try parse("--version") == .version)
+    let options = try Command.parse(["2h", "--lid"], now: Date(), .current).options
+    #expect(options.withLid && !options.isJSON)
   }
 
   @Test(arguments: [
     "2", "h", "2h2h", "2m1h", "-2h", "0h", "0m", "2x", "2h3", "99999999999999999999h", "367d",
     "1.5h", "２h", "until", "until 25:00", "until 18", "until 18:60", "until 18:0", "until 13pm",
     "until 0am", "until pm", "until 1:2:3", "until ::", "while", "while make", "while 0",
-    "while -1", "while 99999999999", "on on", "2h off", "stat", "--jsn", "-x", "\u{202e}",
+    "while -1", "while 99999999999", "on on", "2h off", "stat", "--jsn", "--lid", "off --lid",
+    "status --lid", "-x", "\u{202e}",
   ])
   func refusesTheRest(words: String) {
     #expect(throws: Command.Mistake.self) { try parse(words) }
@@ -89,6 +92,18 @@ struct AnswerTests {
     let (_, report) = answer(wish)
     #expect(report.problem != nil)
     #expect(report.state == .off)
+  }
+
+  @Test func staysAwakeWithTheLidClosed() {
+    let application = stage.application()
+    #expect(!application.answer(Request(.endless, withLid: true)).withLid)
+    let report = application.answer(Request(.lidNews(.held(5))))
+    #expect(report.withLid)
+    #expect(
+      Answer(report: report, others: [], now: Date()).line == "Awake, also with the lid closed")
+    stage.lidJob.hasLid = false
+    let problem = application.answer(Request(.endless, withLid: true)).problem
+    #expect(problem == "This Mac has no lid")
   }
 
   @Test func waitsForAProcess() {

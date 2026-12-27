@@ -28,6 +28,8 @@ mkdir -p /tmp/views && NAPLATER_PICTURES=/tmp/views swift test
 
 `make check` keeps the Mac awake for a few seconds, to compare with `pmset`. It shows nothing on the screen and changes no setting.
 
+The tests of the guard for the closed lid start real jobs of launchd and call the kernel. They change how the Mac sleeps, so they are skipped anywhere but on a worker of GitHub. A worker has no lid, so what the kernel makes of it is tried by hand on a MacBook.
+
 `live/run.sh` installs the disk image and uses it with a real mouse. It takes over the screen and changes the clock, so it only runs on a worker of GitHub, in `live.yml`. Its pictures are an artifact of the run.
 
 ## Deviations

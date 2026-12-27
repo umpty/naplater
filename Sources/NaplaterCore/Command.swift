@@ -16,7 +16,7 @@ package enum Command: Sendable, Equatable {
   }
 
   package static let usage = """
-    USAGE: naplater [--json] <2h | until 18:00 | while <pid> | on | off | status>
+    USAGE: naplater [--lid] [--json] <2h | until 18:00 | while <pid> | on | off | status>
 
     2h, 90m, 1h30m   Keeps the Mac awake for that long
     until 18:00      Until that time, also as 6pm
@@ -25,6 +25,7 @@ package enum Command: Sendable, Equatable {
     off              Lets the Mac sleep
     status           Says how things are, and what else keeps the Mac awake
 
+    --lid            Also with the lid closed
     --json           Answers as one JSON object
     --help, --version
 
@@ -35,18 +36,32 @@ package enum Command: Sendable, Equatable {
 
   private static let words = ["until", "while", "on", "off", "status"]
 
-  /// The command, and whether the answer should be JSON.
+  package struct Options: Sendable, Equatable {
+    package fileprivate(set) var isJSON = false
+    /// Also with the lid closed.
+    package fileprivate(set) var withLid = false
+  }
+
   package static func parse(
     _ arguments: [String], now: Date, _ calendar: Calendar
-  ) throws(Mistake) -> (command: Command, isJSON: Bool) {
-    if arguments.contains(where: { $0 == "--help" || $0 == "-h" }) { return (.help, false) }
-    if arguments.contains("--version") { return (.version, false) }
-    if let option = arguments.first(where: { $0.hasPrefix("-") && $0 != "--json" }) {
-      throw Mistake("unknown option \(option.shown)")
+  ) throws(Mistake) -> (command: Command, options: Options) {
+    var options = Options()
+    var rest: ArraySlice<String> = []
+    if arguments.contains(where: { $0 == "--help" || $0 == "-h" }) { return (.help, options) }
+    if arguments.contains("--version") { return (.version, options) }
+    for argument in arguments {
+      switch argument {
+      case "--json": options.isJSON = true
+      case "--lid": options.withLid = true
+      default:
+        if argument.hasPrefix("-") { throw Mistake("unknown option \(argument.shown)") }
+        rest.append(argument)
+      }
     }
-    let isJSON = arguments.contains("--json")
-    var rest = arguments.filter { $0 != "--json" }[...]
-    guard let first = rest.popFirst() else { return (.status, isJSON) }
+    guard let first = rest.popFirst() else {
+      if options.withLid { throw Mistake("--lid needs a length, until, while or on") }
+      return (.status, options)
+    }
     let command: Command
     switch first {
     case "status": command = .status
@@ -57,7 +72,10 @@ package enum Command: Sendable, Equatable {
     default: command = .on(try length(first))
     }
     if let extra = rest.first { throw Mistake("\(extra.shown) is one word too many") }
-    return (command, isJSON)
+    if options.withLid, command == .status || command == .off {
+      throw Mistake("--lid needs a length, until, while or on")
+    }
+    return (command, options)
   }
 
   private static let units: [Character: Int] = ["d": 86_400, "h": 3600, "m": 60, "s": 1]

@@ -8,7 +8,7 @@ import Testing
 @Suite(.serialized)
 struct ControlTests {
   private static let report = """
-    {"process":1,"scope":"mac","state":"off"}
+    {"process":1,"scope":"mac","withLid":false,"state":"off"}
     """
 
   private final class Home {
@@ -78,7 +78,7 @@ struct ControlTests {
   @Test func doesNotBelieveTheApplicationAlone() async throws {
     let home = Home()
     let words = "\"words\":\"Awake\""
-    let awake = try reply(#"{"process":1,"scope":"mac","state":"awake",\#(words)}"#)
+    let awake = try reply(#"{"process":1,"scope":"mac","withLid":false,"state":"awake",\#(words)}"#)
     let server = try ControlServer(home.socket) { _ in awake }
     let result = try await run(["on"], home)
     #expect(result.status == 1)
@@ -89,7 +89,7 @@ struct ControlTests {
   @Test func passesOnWhatIsWrong() async throws {
     let home = Home()
     let refusal = try reply(
-      #"{"process":1,"scope":"mac","state":"off","problem":"This is no length"}"#)
+      #"{"process":1,"scope":"mac","withLid":false,"state":"off","problem":"This is no length"}"#)
     let server = try ControlServer(home.socket) { _ in refusal }
     let result = try await run(["2h"], home)
     #expect(result.status == 1 && result.errors == "naplater: This is no length\n")

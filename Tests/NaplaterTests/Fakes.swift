@@ -87,6 +87,59 @@ final class FakeSurroundings: Surroundings {
 }
 
 @MainActor
+final class FakeLidJob: LidJob {
+  struct Refusal: Error {}
+  var hasLid = true
+  var refuses = false
+  /// The limit and the deadline of the guard that runs.
+  private(set) var running: (limit: Int, deadline: TimeInterval?)?
+  private(set) var starts = 0
+  private var ended: @MainActor () -> Void = {}
+
+  func start(limit: Int, deadline: TimeInterval?) throws {
+    if refuses { throw Refusal() }
+    starts += 1
+    running = (limit, deadline)
+  }
+
+  func watch(_ process: Int32, ended: @escaping @MainActor () -> Void) { self.ended = ended }
+  func stop() { running = nil }
+  func die() { ended() }
+}
+
+/// A Mac whose lid moves when it is told to.
+@MainActor
+final class FakeLidMachine: LidMachine {
+  var changed: () -> Void = {}
+  var fellAsleep: () -> Void = {}
+  var facts = LidFacts()
+  var refuses = false
+  var locks = true
+  private(set) var isHeld = false
+  private(set) var done: [String] = []
+
+  func hold(_ isOn: Bool) -> Bool {
+    if refuses { return false }
+    if isOn != isHeld { done.append(isOn ? "hold" : "let go") }
+    isHeld = isOn
+    return true
+  }
+
+  func lock() {
+    done.append("lock")
+    if locks { facts.isLocked = true }
+  }
+
+  func turnDisplayOff() { done.append("display off") }
+  func sleep() { done.append("sleep") }
+
+  func change(_ change: (inout LidFacts) -> Void) {
+    change(&facts)
+    changed()
+  }
+}
+
+@MainActor
 final class FakePrograms: Programs {
   var open: [ProgramInfo] = []
   var owners: [Int32: Owner] = [:]
@@ -150,6 +203,7 @@ struct Stage {
   let assertions = FakeAssertions()
   let clock = FakeClock()
   let around = FakeSurroundings()
+  let lidJob = FakeLidJob()
   let programs = FakePrograms()
   let hotKeys = FakeHotKeys()
   let login = FakeLogin()
@@ -157,8 +211,9 @@ struct Stage {
 
   func application(present: @escaping (NSWindow) -> Void = { _ in }) -> Application {
     var host = Host(
-      assertions: assertions, clock: clock, around: around, programs: programs, hotKeys: hotKeys,
-      login: login, defaults: storage, character: { _ in "n" })
+      assertions: assertions, clock: clock, around: around, lidJob: lidJob,
+      programs: programs, hotKeys: hotKeys, login: login, defaults: storage, character: { _ in "n" }
+    )
     host.present = present
     return Application(host)
   }

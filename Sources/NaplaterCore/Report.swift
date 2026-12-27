@@ -9,6 +9,8 @@ package struct Request: Sendable, Equatable, Codable {
     case seconds(Int)
     case until(Date)
     case process(Int32)
+    /// From the guard of the lid.
+    case lidNews(LidNews)
   }
 
   /// Goes up when an older application would not understand the wish or a newer command not the answer.
@@ -16,10 +18,13 @@ package struct Request: Sendable, Equatable, Codable {
 
   package let version: Int
   package let wish: Wish
+  /// Also with the lid closed. Only for a wish that turns it on.
+  package let withLid: Bool
 
-  package init(_ wish: Wish, version: Int = currentVersion) {
+  package init(_ wish: Wish, withLid: Bool = false, version: Int = currentVersion) {
     self.version = version
     self.wish = wish
+    self.withLid = withLid
   }
 }
 
@@ -35,6 +40,8 @@ package struct Report: Sendable, Equatable, Codable {
   package let process: Int32
   package let state: State
   package let scope: Scope
+  /// The guard holds the lid.
+  package let withLid: Bool
   package let until: Date?
   package let secondsLeft: Int?
   /// How things are, in one line.
@@ -54,6 +61,7 @@ package struct Report: Sendable, Equatable, Codable {
       case .awake: .awake
       case .unconfirmed: .unconfirmed
       }
+    withLid = keeper.lid.isHeld
     until = keeper.endDate
     secondsLeft = keeper.timeLeft.map { Int($0.rounded(.up)) }
     words = Words.state(of: keeper)
@@ -74,6 +82,11 @@ package struct Answer: Sendable {
   }
 
   package var line: String {
+    guard report?.withLid == true else { return state }
+    return "\(state), also with the lid closed"
+  }
+
+  private var state: String {
     guard let report else { return "Off" }
     guard let words = report.words, words != "Awake" else {
       return report.state == .awake ? "Awake" : "Off"
@@ -85,7 +98,7 @@ package struct Answer: Sendable {
     }
   }
 
-  /// The line about Naplater, and a table of everything else.
+  /// The line about naplater, and a table of everything else.
   package var text: String {
     let width = others.map(\.name.count).max() ?? 0
     let rows = others.map { holder in
@@ -107,6 +120,7 @@ package struct Answer: Sendable {
     let state: Report.State
     let isRunning: Bool
     let scope: Scope?
+    let withLid: Bool
     let until: Date?
     let secondsLeft: Int?
     let reason: String?
@@ -116,6 +130,7 @@ package struct Answer: Sendable {
   package func json() throws -> String {
     let document = Document(
       state: report?.state ?? .off, isRunning: report != nil, scope: report?.scope,
+      withLid: report?.withLid ?? false,
       until: report?.until, secondsLeft: report?.secondsLeft, reason: report?.words,
       others: others.map {
         .init(name: $0.name, reasons: $0.reasons, since: $0.since, keepsDisplay: $0.keepsDisplay)

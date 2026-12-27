@@ -136,6 +136,23 @@ func choose(_ label: String) -> Bool {
   return isDone
 }
 
+// MARK: Lock
+
+if out.lastPathComponent == "lock" {
+  typealias Lock = @convention(c) () -> Int32
+  let library = dlopen(
+    "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY)
+  let address = dlsym(library, "SACLockScreenImmediate")
+  check("the call that locks is there", address != nil)
+  if let address { print("     it says \(unsafeBitCast(address, to: Lock.self)())") }
+  let isLocked = waitFor(5) {
+    (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool
+      == true
+  }
+  check("the Mac is locked in five seconds", isLocked != nil, "\(Int(isLocked ?? 0)) ms")
+  exit(failures == 0 ? 0 : 1)
+}
+
 guard waitFor(20, { statusItem() != nil }) != nil else {
   print("FAIL there is no symbol in the menu bar")
   exit(1)
@@ -223,7 +240,7 @@ func restart(_ preferences: [String: any Encodable]) {
     let digits = data.map { String(format: "%02x", $0) }.joined()
     run("/usr/bin/defaults", ["write", identifier, key, "-data", digits])
   }
-  run("/usr/bin/open", ["/Applications/Naplater.app"])
+  run("/usr/bin/open", ["/Applications/naplater.app"])
   _ = waitFor(20) { statusItem() != nil }
   wait(1)
 }
@@ -301,7 +318,7 @@ check("the right time turns it on again", waitFor(10) { kinds() == both } != nil
 
 let command = "/usr/local/bin/naplater"
 run("/usr/bin/sudo", ["mkdir", "-p", "/usr/local/bin"])
-run("/usr/bin/sudo", ["ln", "-sf", "/Applications/Naplater.app/Contents/MacOS/naplater", command])
+run("/usr/bin/sudo", ["ln", "-sf", "/Applications/naplater.app/Contents/MacOS/naplater", command])
 
 func ask(_ arguments: [String]) -> (status: Int32, output: String) {
   let process = Process()
@@ -360,6 +377,48 @@ check("the shortcut turns it on", waitFor(5) { kinds() == both } != nil)
 check("the settings open", choose("Settings…"))
 wait(1)
 picture("settings")
+func loginSwitch() -> AXUIElement? {
+  guard let running = running() else { return nil }
+  var rest = children(AXUIElementCreateApplication(running.processIdentifier))
+  while let element = rest.popLast() {
+    if attribute(element, kAXDescriptionAttribute) as? String == "Open at login"
+      || name(element) == "Open at login" && !(attribute(element, kAXValueAttribute) is String)
+    {
+      return element
+    }
+    rest += children(element)
+  }
+  return nil
+}
+func opensAtLogin() -> Bool? { loginSwitch().flatMap { attribute($0, kAXValueAttribute) as? Bool } }
+print("     open at login: \(opensAtLogin().map(String.init) ?? "not found")")
+loginSwitch().map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+wait(2)
+check("opening at login is on", opensAtLogin() == true)
+picture("settings-login")
+// The next version comes over this one, with the name in other letters.
+if let running = running() { kill(running.processIdentifier, SIGKILL) }
+run("/usr/bin/pkill", ["-9", "-x", "naplater"])
+run("/bin/mv", ["/Applications/naplater.app", "/Applications/Naplater.app"])
+let finder = run(
+  "/usr/bin/osascript",
+  [
+    "-e", "with timeout of 60 seconds", "-e",
+    "tell application \"Finder\" to duplicate (POSIX file \"\(CommandLine.arguments[1])/../new/naplater.app\" as alias) to (POSIX file \"/Applications\" as alias) with replacing",
+    "-e", "end timeout",
+  ])
+let installed = run("/bin/ls", ["/Applications"]).split(separator: "\n").filter {
+  $0.lowercased() == "naplater.app"
+}
+check("one application is left after an update", installed.count == 1, "\(installed) \(finder)")
+run("/usr/bin/open", ["/Applications/naplater.app"])
+_ = waitFor(20) { statusItem() != nil }
+wait(1)
+check("the settings open again", choose("Settings…"))
+wait(1)
+check("opening at login is still on", opensAtLogin() == true)
+loginSwitch().map { _ = AXUIElementPerformAction($0, kAXPressAction as CFString) }
+wait(1)
 escape()
 
 _ = choose("Turn On")

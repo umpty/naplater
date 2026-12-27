@@ -20,11 +20,12 @@ enum Program {
   @MainActor
   static func main() {
     let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments.first == SystemLidJob.word { return guardLid(Array(arguments.dropFirst())) }
     if arguments.isEmpty, isatty(STDIN_FILENO) == 0 { return start() }
     do {
-      let (command, isJSON) = try Command.parse(
+      let (command, options) = try Command.parse(
         arguments, now: Date(), .autoupdatingCurrent)
-      try run(command, isJSON: isJSON)
+      try run(command, options)
     } catch let mistake as Command.Mistake {
       end("naplater: \(mistake.text)\n\(Command.usage)", .wrongUsage)
     } catch let failure as Failure {
@@ -35,7 +36,7 @@ enum Program {
   }
 
   @MainActor
-  private static func run(_ command: Command, isJSON: Bool) throws {
+  private static func run(_ command: Command, _ options: Command.Options) throws {
     var isRequired = true
     let wish: Request.Wish
     switch command {
@@ -53,21 +54,43 @@ enum Program {
       }
       wish = .process(process)
     }
-    let report = try send(Request(wish), starts: isRequired)
+    var report = try send(Request(wish, withLid: options.withLid), starts: isRequired)
     if let problem = report?.problem { throw Failure(text: problem) }
+    if options.withLid { report = try waitForLid() }
     guard let list = SystemAssertions().list() else {
       throw Failure(text: "macOS does not say what keeps the Mac awake")
     }
     let isListed = report.map { report in list.contains { $0.process == report.process } }
     let others = Holder.all(in: list, besides: report?.process ?? getpid(), owner: Owners.owner)
     let answer = Answer(report: report, others: command == .status ? others : [], now: Date())
-    try write("\(isJSON ? answer.json() : answer.text)\n", to: .standardOutput)
+    try write("\(options.isJSON ? answer.json() : answer.text)\n", to: .standardOutput)
     // The word of the application is not enough: the list has to say the same.
     let isAwake = report?.state == .awake
     guard report?.state != .unconfirmed, isListed ?? false == isAwake else {
       throw Failure(text: "macOS does not confirm this")
     }
     if isRequired, !isAwake { throw Failure(text: "the Mac is not kept awake") }
+  }
+
+  /// The guard needs a moment to start.
+  @MainActor
+  private static func waitForLid() throws -> Report {
+    let limit = ContinuousClock.now + startLimit
+    while ContinuousClock.now < limit {
+      if let report = try send(Request(.report), starts: false), report.withLid { return report }
+      Thread.sleep(forTimeInterval: attemptInterval / .seconds(1))
+    }
+    throw Failure(text: "the Mac still sleeps when its lid is closed")
+  }
+
+  /// What launchd starts for as long as the lid may close without sleep.
+  @MainActor
+  private static func guardLid(_ words: [String]) {
+    guard let process = LidProcess(words, socket: .standard) else {
+      return end("naplater: \(SystemLidJob.word) is not for people", .wrongUsage)
+    }
+    process.start()
+    withExtendedLifetime(process) { CFRunLoopRun() }
   }
 
   /// Nothing when the application does not run and does not have to.
@@ -91,14 +114,14 @@ enum Program {
         throw Failure(text: text)
       }
     }
-    throw Failure(text: "Naplater did not start")
+    throw Failure(text: "naplater did not start")
   }
 
   private static func openApplication() throws {
     guard let program = Bundle.main.executableURL?.resolvingSymlinksInPath(),
       case let path = program.path(percentEncoded: false),
       let bundle = Owners.owner(at: path).bundle
-    else { throw Failure(text: "this command is not inside of Naplater.app, so it cannot open it") }
+    else { throw Failure(text: "this command is not inside of naplater.app, so it cannot open it") }
     let process = Process()
     process.executableURL = URL(filePath: "/usr/bin/open")
     process.arguments = ["-g", bundle]
@@ -106,7 +129,7 @@ enum Program {
     try process.run()
     process.waitUntilExit()
     guard process.terminationStatus == 0 else {
-      throw Failure(text: "Naplater cannot be opened, is somebody logged in at the screen?")
+      throw Failure(text: "naplater cannot be opened, is somebody logged in at the screen?")
     }
   }
 

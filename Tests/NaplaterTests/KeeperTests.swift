@@ -7,10 +7,12 @@ struct KeeperTests {
   let assertions = FakeAssertions()
   let clock = FakeClock()
   let around = FakeSurroundings()
+  let lidJob = FakeLidJob()
   let store = PreferencesStore(defaults: FakeStorage())
 
   func keeper(_ scope: Scope = .macAndDisplay) -> Keeper {
-    let keeper = Keeper(assertions: assertions, clock: clock, around: around, store: store)
+    let keeper = Keeper(
+      assertions: assertions, clock: clock, around: around, lidJob: lidJob, store: store)
     store.changed = { [weak keeper] in keeper?.settle() }
     store.update { $0.scope = scope }
     return keeper
@@ -195,5 +197,109 @@ struct KeeperTests {
     clock.pass(3600)
     #expect(keeper.state == .off)
     #expect(assertions.entries.isEmpty)
+  }
+
+  @Test func theGuardRunsOnlyWhileItIsOn() {
+    let keeper = keeper(.display)
+    keeper.turnOnWithLid(.seconds(600))
+    #expect(lidJob.running?.limit == 10)
+    #expect(lidJob.running?.deadline == clock.now.uptime + 605)
+    #expect(assertions.kinds.count == 2)
+    #expect(Words.lid(keeper.lid) == "Not confirmed")
+    keeper.hear(.held(5))
+    #expect(keeper.lid.isHeld && Words.lid(keeper.lid) == nil)
+    clock.pass(600)
+    #expect(keeper.state == .off)
+    #expect(lidJob.running == nil)
+    #expect(!keeper.lid.isWanted)
+    keeper.turnOn(.endless)
+    #expect(lidJob.running == nil)
+  }
+
+  @Test func theLidIsOffByDefaultAndTurnsItOn() {
+    let keeper = keeper()
+    keeper.turnOn(.endless)
+    #expect(lidJob.starts == 0)
+    keeper.turnOnWithLid()
+    #expect(lidJob.starts == 1 && lidJob.running?.deadline == nil)
+    keeper.turnOffLid()
+    #expect(lidJob.running == nil && keeper.state == .awake(.never, nil))
+    keeper.turnOff()
+    keeper.turnOnWithLid()
+    #expect(keeper.state == .awake(.never, nil) && lidJob.running != nil)
+  }
+
+  @Test func theGuardGetsTheNewEnd() {
+    let keeper = keeper()
+    keeper.turnOnWithLid(.seconds(600))
+    keeper.settle()
+    store.update { $0.scope = .mac }
+    #expect(lidJob.starts == 1)
+    keeper.turnOn(.seconds(900))
+    #expect(lidJob.starts == 2 && lidJob.running?.deadline == clock.now.uptime + 905)
+    store.update { $0.batteryLimit = 40 }
+    #expect(lidJob.starts == 3 && lidJob.running?.limit == 40)
+    keeper.turnOn(.until(clock.now.date + 900))
+    clock.set(ahead: 300)
+    keeper.settle()
+    #expect(lidJob.running?.deadline == clock.now.uptime + 605)
+  }
+
+  @Test func inAClosedMacTheDisplayMayTurnOff() {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5))
+    keeper.hear(.alone(true))
+    #expect(assertions.kinds == [Assertion.Kind.system.rawValue])
+    keeper.hear(.alone(false))
+    #expect(assertions.kinds.count == 2)
+  }
+
+  @Test(arguments: [
+    (LidEnd.battery, "Battery was low"), (.heat, "Mac was too warm"),
+    (.unlocked, "Mac did not lock"), (.refused, "Not allowed by macOS"),
+  ])
+  func whatTheGuardEndsIsOverAndSaid(reason: LidEnd, words: String) {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5))
+    keeper.hear(.ended(reason))
+    #expect(keeper.state == .off)
+    #expect(assertions.entries.isEmpty)
+    #expect(Words.lid(keeper.lid) == "\(words), \(Words.time(clock.now.date))")
+    keeper.turnOnWithLid()
+    #expect(keeper.lid.note == nil)
+  }
+
+  @Test func newsOfAnOldGuardChangesNothing() {
+    let keeper = keeper()
+    keeper.turnOn(.endless)
+    keeper.hear(.ended(.gone))
+    keeper.hear(.held(5))
+    #expect(keeper.state == .awake(.never, nil))
+    #expect(!keeper.lid.isHeld)
+  }
+
+  @Test func aDeadGuardIsNotConfirmed() {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5))
+    lidJob.die()
+    #expect(!keeper.lid.isHeld)
+    keeper.hear(.held(6))
+    #expect(keeper.lid.isHeld)
+  }
+
+  @Test func saysWhenThereIsNoGuard() {
+    let keeper = keeper()
+    lidJob.refuses = true
+    keeper.turnOnWithLid()
+    #expect(!keeper.lid.isWanted)
+    #expect(keeper.state == .awake(.never, nil))
+    #expect(Words.lid(keeper.lid)?.hasPrefix("Not possible") == true)
+    lidJob.hasLid = false
+    lidJob.refuses = false
+    keeper.turnOnWithLid()
+    #expect(lidJob.running == nil)
   }
 }
