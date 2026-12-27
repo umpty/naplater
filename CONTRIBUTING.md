@@ -43,3 +43,4 @@ runs the menu, the settings and the real list of macOS for half an hour without 
 - Coverage is 80 percent. The symbol in the menu bar, the real hot keys and the start of the application are a thin shell that `make check` cannot run. The live tests cover it.
 - There is no Xcode project and no App Sandbox. The reasons are in [docs/brief.md](docs/brief.md#deviations).
 - `.github/platforms` has macOS only, because everything here builds on its frameworks.
+- `release.yml` belongs to this project, because the one for Swift does not run `make bundle` and a release would have no disk image.
