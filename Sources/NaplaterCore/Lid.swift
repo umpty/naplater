@@ -28,6 +28,30 @@ package enum Protection: Sendable, Equatable {
   case unknown
 }
 
+/// What the guard knows of the protection when macOS is slow to say. One answer that did not come is no reason to let
+/// go of a Mac that was certainly protected a moment ago, but three in a row are.
+package struct ProtectionMemory: Sendable {
+  package static let mostMisses = 3
+  private var last: Protection?
+  private var misses = 0
+
+  package init() {}
+
+  /// Nothing when macOS did not answer in time.
+  package mutating func hear(_ answer: Protection?) -> Protection {
+    if let answer {
+      last = answer
+      misses = 0
+      return answer
+    }
+    misses += 1
+    guard let last, misses < Self.mostMisses else { return .unknown }
+    return last
+  }
+
+  package var isKnown: Bool { last != nil }
+}
+
 /// What the guard sees.
 package struct LidFacts: Sendable, Equatable {
   package var isClosed = false
@@ -115,6 +139,8 @@ package struct LidRules: Sendable {
   private var lock = Lock.open
   /// When it was seen unlocked first, after it was locked.
   private var unlockedAt: TimeInterval?
+  /// The display was turned off a second time, because the lock came late or the display woke.
+  private var hasRetried = false
   /// Closed at another display, until that is really gone.
   private var isAtDesk = false
   private var leftDeskAt: TimeInterval?
@@ -154,7 +180,8 @@ package struct LidRules: Sendable {
       return .closed(turnsOff: false, again: Self.interval)
     case .asked(let start):
       let left = start + Self.patience - uptime
-      return left <= 0 ? .end(.unlocked) : .closed(turnsOff: false, again: left)
+      if left > 0 { return .closed(turnsOff: false, again: left) }
+      return hasRetried ? .end(.unlocked) : turnOff(uptime, isRetry: true)
     case .locked:
       // Somebody unlocked it, and is left alone for as long as they work, but not for ever.
       let since = unlockedAt ?? uptime
@@ -165,8 +192,9 @@ package struct LidRules: Sendable {
     }
   }
 
-  private mutating func turnOff(_ uptime: TimeInterval) -> LidStep {
+  private mutating func turnOff(_ uptime: TimeInterval, isRetry: Bool = false) -> LidStep {
     lock = .asked(uptime)
+    hasRetried = isRetry
     unlockedAt = nil
     return .closed(turnsOff: true, again: Self.patience)
   }

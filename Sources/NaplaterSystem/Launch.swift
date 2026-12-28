@@ -7,16 +7,17 @@ enum Launch {
   private static let mostAttempts = 20
 
   /// The text is what the program says beside its output.
-  static func run(_ program: URL, _ arguments: [String]) async throws -> (
-    status: Int32, text: String
-  ) {
-    let (status, _, errors) = try await start(program, arguments)
+  /// A program that takes longer than `limit` is killed, and its status is then 9.
+  static func run(_ program: URL, _ arguments: [String], within limit: Duration? = nil)
+    async throws -> (status: Int32, text: String)
+  {
+    let (status, _, errors) = try await start(program, arguments, limit: limit)
     let text = String(decoding: errors, as: UTF8.self)
     return (status, text.trimmingCharacters(in: .whitespacesAndNewlines))
   }
 
   static func output(_ program: URL, _ arguments: [String]) async throws -> Data {
-    try await start(program, arguments).output
+    try await start(program, arguments, limit: nil).output
   }
 
   /// Everything that comes out of one end of a program.
@@ -46,7 +47,7 @@ enum Launch {
   }
 
   @concurrent private static func start(
-    _ program: URL, _ arguments: [String]
+    _ program: URL, _ arguments: [String], limit: Duration?
   ) async throws -> (status: Int32, output: Data, errors: Data) {
     let process = Process()
     process.executableURL = program
@@ -54,6 +55,12 @@ enum Launch {
     let (output, errors) = (Listener(), Listener())
     process.standardOutput = output.pipe
     process.standardError = errors.pipe
+    let watch = Task { [limit] in
+      guard let limit else { return }
+      try? await Task.sleep(for: limit)
+      if !Task.isCancelled, process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
+    defer { watch.cancel() }
     let status = try await withCheckedThrowingContinuation {
       (done: CheckedContinuation<Int32, any Error>) in
       process.terminationHandler = { done.resume(returning: $0.terminationStatus) }

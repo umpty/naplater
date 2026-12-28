@@ -29,7 +29,7 @@ When you close the lid, the display turns off, and with it macOS locks the Mac. 
 
 | The closed Mac stays awake | The closed Mac goes to sleep |
 |---|---|
-| while it is locked, cool enough, and on a charger or above the battery limit | when it does not lock within five seconds |
+| while it is locked, cool enough, and on a charger or above the battery limit | when it does not lock within ten seconds, after two tries |
 | while somebody who unlocked it works on it, as over Screen Sharing, for up to 15 minutes | when it was unlocked, nobody used it for two minutes or it was unlocked for 15 minutes, and it does not lock again |
 | while another display is connected with a cable. Then nothing is locked or turned off | on battery below the battery limit, and always below 10 percent |
 | | when macOS reports that it is seriously hot |

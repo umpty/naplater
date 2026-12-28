@@ -112,6 +112,8 @@ package final class Keeper {
     settle()
   }
 
+  private static let releaseRetry: TimeInterval = 1
+
   package func toggle() {
     switch state {
     case .off, .low: turnOn(store.current.onLength)
@@ -254,6 +256,11 @@ package final class Keeper {
     let next = [left, change.map { $0.timeIntervalSince(now.date) }].compactMap(\.self).min()
     clock.call(after: next) { [weak self] in self?.settle() }
     let state = readBack(verdict)
+    if !released.isEmpty {
+      clock.call(after: min(next ?? Self.releaseRetry, Self.releaseRetry)) { [weak self] in
+        self?.settle()
+      }
+    }
     let isChanged = state != self.state
     self.state = state
     if isChanged { changed() }
@@ -299,7 +306,11 @@ package final class Keeper {
   private func readBack(_ verdict: Rules.Verdict) -> State {
     if let list = assertions.list() {
       released.formIntersection(list.map(\.id))
-      guard released.isEmpty else { return .unconfirmed }
+      guard released.isEmpty else {
+        // macOS did not take it back, and nothing else would ask again.
+        for id in released { assertions.release(id) }
+        return .unconfirmed
+      }
     }
     switch verdict {
     case .off: return .off

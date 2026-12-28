@@ -92,32 +92,32 @@ extension RealMac {
       withExtendedLifetime(server) {}
     }
 
-    /// The setting of the lock can have changed since the one before.
-    @Test func waitsForTheSettingBeforeItSaysWhatItPromises() async throws {
+    /// The setting of the lock can have changed since the one before. The first report comes at once, and the command
+    /// looks again without asking again.
+    @Test func looksAgainBeforeItSaysWhatItPromises() async throws {
       let home = Home()
+      let words = "Will sleep: password is not asked immediately"
       let first = try reply(
         """
         {"process":\(getpid()),"scope":"mac","state":"awake","words":"Awake","withLid":false,
-        "isLidSettled":false}
+        "isLidSettled":false,"isChecking":true}
         """)
       let last = try reply(
         """
         {"process":\(getpid()),"scope":"mac","state":"awake","words":"Awake","withLid":false,
-        "isLidSettled":true,"lidWords":"Will sleep: password is not asked immediately"}
+        "isLidSettled":true,"isChecking":false,"lidWords":"\(words)"}
         """)
-      var looks = 0
-      let server = try ControlServer(
-        home.socket, answer: { _ in first },
-        settled: {
-          looks += 1
-          return looks < 4 ? nil : last
-        })
+      var asked: [Request.Wish] = []
+      let server = try ControlServer(home.socket) {
+        asked.append($0.wish)
+        return asked.count < 4 ? first : last
+      }
       let assertions = SystemAssertions()
       let id = try assertions.hold(.system, name: "naplater", limit: 30)
       defer { assertions.release(id) }
       let answer = try await run(["status", "--json"], home)
-      #expect(looks == 4)
-      #expect(answer.output.contains("\"lid\":\"Will sleep: password is not asked immediately\""))
+      #expect(asked == [.report, .look, .look, .look])
+      #expect(answer.output.contains("\"lid\":\"\(words)\""))
       withExtendedLifetime(server) {}
     }
 

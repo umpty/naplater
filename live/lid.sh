@@ -226,7 +226,13 @@ if [ -n "$password" ]; then
   look
   sleep 20
   is_held
-  check "it locks and holds" $? "$(cat "$NAPLATER_STAGE/record")"
+  held=$?
+  check "it locks and holds" $held "$(cat "$NAPLATER_STAGE/record")"
+  if [ $held != 0 ]; then
+    # What the menu says tells a lock that failed from an answer of macOS that came too late.
+    echo "     menu: $("$naplater" status --json 2>&1 | tr '\n' '|')"
+    log show --last 2m --info --predicate 'subsystem == "io.github.umpty.naplater"' | tail -15
+  fi
   sysadminctl -screenLock off -password "$password"
   sleep 15
   is_held

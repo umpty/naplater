@@ -58,6 +58,7 @@ package final class Application {
     var problem: String?
     switch request.wish {
     case .report: keeper.settle()
+    case .look: break
     case .off: keeper.turnOff()
     case .lidNews(let news): keeper.hear(news)
     case .on, .seconds, .until, .process:
@@ -71,11 +72,6 @@ package final class Application {
     // The setting can change at any time, and a report must not promise what it was.
     if problem == nil, request.asksForLock { keeper.askAboutLock() }
     return Report(keeper, scope: store.current.scope, problem: problem)
-  }
-
-  /// The report again when the setting was read, and nothing while it is not.
-  package func settled() -> Report? {
-    keeper.lid.isChecking ? nil : Report(keeper, scope: store.current.scope)
   }
 
   private struct Refusal: Error { let text: String }
@@ -97,7 +93,7 @@ package final class Application {
         return .failure(Refusal(text: "There is no process \(process)"))
       }
       return .success(.program(Program(process: process, name: owner.name)))
-    case .on, .report, .off, .lidNews: return .success(store.current.onLength)
+    case .on, .report, .look, .off, .lidNews: return .success(store.current.onLength)
     }
   }
 

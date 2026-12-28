@@ -9,6 +9,8 @@ final class FakeAssertions: Assertions {
   var answers = true
   /// Leaves an entry in the list although it was let go of.
   var keepsReleased = false
+  /// How many calls to let go are not taken, as when macOS refuses once.
+  var refusals = 0
   private(set) var least = Int.max
   /// What other programs hold.
   var others: [Assertion] = []
@@ -25,7 +27,11 @@ final class FakeAssertions: Assertions {
   }
 
   func release(_ id: UInt32) {
-    if !keepsReleased { entries[id] = nil }
+    if refusals > 0 {
+      refusals -= 1
+    } else if !keepsReleased {
+      entries[id] = nil
+    }
     least = min(least, entries.count)
   }
 

@@ -19,6 +19,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
   private var holders: [Holder]?
   private var holderItems: [NSMenuItem] = []
   private var following: Task<Void, Never>?
+  private var showsOn = false
 
   package init(keeper: Keeper, store: PreferencesStore, programs: any Programs) {
     self.keeper = keeper
@@ -103,6 +104,7 @@ package final class MainMenu: NSObject, NSMenuDelegate {
 
   private func showState() {
     let isOn = keeper.state != .off && keeper.state != .low
+    showsOn = isOn
     power.title = isOn ? "Turn Off" : "Turn On"
     power.subtitle = Words.state(of: keeper)
     lid.state = keeper.lid.isWanted ? .on : .off
@@ -187,7 +189,10 @@ package final class MainMenu: NSObject, NSMenuDelegate {
     return item
   }
 
-  @objc private func switchPower() { keeper.toggle() }
+  /// What the line says is what a click does, also when the state changed while the menu was open.
+  @objc private func switchPower() {
+    if showsOn { keeper.turnOff() } else { keeper.turnOn(store.current.onLength) }
+  }
 
   @objc private func choose(_ sender: NSMenuItem) {
     if let length = sender.representedObject as? Length { keeper.turnOn(length) }

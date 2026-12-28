@@ -94,9 +94,16 @@ package final class SystemLidJob: LidJob {
     case .unknown: return .unsure
     case .password: break
     }
-    let program = URL(filePath: "/usr/sbin/sysadminctl")
-    let answer = try? await Launch.run(program, ["-screenLock", "status"])
-    return answer.map { Self.lock($0.text) } ?? .unknown
+    return await Self.setting(
+      URL(filePath: "/usr/sbin/sysadminctl"), ["-screenLock", "status"], within: .seconds(4))
+  }
+
+  /// What the program says of the setting. One that does not say in time is killed, and nothing is known then.
+  package nonisolated static func setting(_ program: URL, _ arguments: [String], within: Duration)
+    async -> Lid.Lock
+  {
+    let answer = try? await Launch.run(program, arguments, within: within)
+    return answer.map { lock($0.text) } ?? .unknown
   }
 
   @concurrent private static func protection() async -> Protection { SystemLid.protection }

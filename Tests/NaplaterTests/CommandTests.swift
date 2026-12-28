@@ -94,18 +94,16 @@ struct AnswerTests {
     #expect(report.state == .off)
   }
 
-  /// As the server does: every report asks for the setting of the password again, and waits for the answer.
+  /// As the command does: the first report asks for the setting of the password again, and looking again waits.
   private func settled(_ application: Application, after wish: Request.Wish = .report) async throws
     -> Report
   {
     let first = application.answer(Request(wish))
-    #expect(!first.withLid)
+    #expect(!first.withLid && first.isChecking == true)
     let start = ContinuousClock.now
     while true {
-      if let report = application.settled(), report.isLidSettled || !application.keeper.lid.isWanted
-      {
-        return report
-      }
+      let report = application.answer(Request(.look))
+      if report.isLidSettled || !application.keeper.lid.isWanted { return report }
       try #require(ContinuousClock.now - start < .seconds(60))
       try await Task.sleep(for: .milliseconds(1))
     }
