@@ -58,6 +58,12 @@ struct HolderTests {
     #expect(holders.map(\.name) == ["Driver"] && holders[0].reasons == ["com.example.driver"])
   }
 
+  @Test func showsADriverNameAsItIs() {
+    let name = "com.apple.pci.hostBridge.preventSleep"
+    let holders = all([assertion(0, "kernel", name)])
+    #expect(Words.holder(holders[0], now: Self.start).hasPrefix(name))
+  }
+
   @Test func leavesOutNumbers() {
     let number = "ACCE1D86-013F-42A8-92CE-71E0604F7C11"
     #expect(all([assertion(9, "cloudd", "NSURLSessionTask \(number)")])[0].reasons == ["Network"])

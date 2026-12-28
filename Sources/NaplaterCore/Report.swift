@@ -22,6 +22,14 @@ package struct Request: Sendable, Equatable, Codable {
   /// Also with the lid closed. Only for a wish that turns it on.
   package let withLid: Bool
 
+  /// What the guard says of itself is no question of a person, and turning off has nothing to promise.
+  package var asksForLock: Bool {
+    switch wish {
+    case .off, .lidNews: false
+    case .report, .on, .seconds, .until, .process: true
+    }
+  }
+
   package init(_ wish: Wish, withLid: Bool = false, version: Int = currentVersion) {
     self.version = version
     self.wish = wish
@@ -66,7 +74,8 @@ package struct Report: Sendable, Equatable, Codable {
       case .awake: .awake
       case .unconfirmed: .unconfirmed
       }
-    withLid = keeper.lid.isSure
+    // What was known before the last question may be old.
+    withLid = keeper.lid.isSure && !keeper.lid.isChecking
     lidWords = Words.lid(keeper.lid)
     isLidSettled = keeper.lid.isSettled
     until = keeper.endDate

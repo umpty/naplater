@@ -158,6 +158,7 @@ package final class Keeper {
   /// The setting can change at any time, and macOS does not tell.
   package func askAboutLock() {
     guard lid.isWanted else { return }
+    lid.check()
     Task { [weak self, lidJob] in
       let lock = await lidJob.lock()
       self?.lid.know(lock)

@@ -357,6 +357,28 @@ struct KeeperTests {
     #expect(Words.lid(keeper.lid) == nil)
   }
 
+  @Test func neverPromisesTheLidBeforeTheSettingWasReadAgain() async throws {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5, plan: 1))
+    let start = ContinuousClock.now
+    while !(Report(keeper, scope: .mac).withLid) {
+      try #require(ContinuousClock.now - start < .seconds(60))
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    lidJob.locks = .later
+    keeper.askAboutLock()
+    let asked = Report(keeper, scope: .mac)
+    #expect(!asked.withLid && !asked.isLidSettled)
+    while keeper.lid.isChecking {
+      try #require(ContinuousClock.now - start < .seconds(60))
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    let known = Report(keeper, scope: .mac)
+    #expect(!known.withLid && known.isLidSettled)
+    #expect(known.lidWords == "Will sleep: password is not asked immediately")
+  }
+
   /// Between two guards a closed Mac would sleep.
   @Test func anotherEndNeverEndsTheGuard() {
     let keeper = keeper()

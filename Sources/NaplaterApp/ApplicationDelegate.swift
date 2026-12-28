@@ -38,7 +38,12 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     clock.jumped = { [weak self] in self?.application.keeper.settle() }
     application.start()
     do {
-      commands = try ControlServer(.standard) { [application] in application.answer($0) }
+      commands = try ControlServer(.standard) { [application] in
+        application.answer($0)
+      } settled: {
+        [application] in
+        application.settled()
+      }
     } catch {
       Logger().error("no commands: \(error)")
     }

@@ -94,14 +94,21 @@ struct AnswerTests {
     #expect(report.state == .off)
   }
 
-  /// The setting of the password is read beside everything else.
-  private func settled(_ application: Application) async throws -> Report {
+  /// As the server does: every report asks for the setting of the password again, and waits for the answer.
+  private func settled(_ application: Application, after wish: Request.Wish = .report) async throws
+    -> Report
+  {
+    let first = application.answer(Request(wish))
+    #expect(!first.withLid)
     let start = ContinuousClock.now
-    while !application.answer(Request(.report)).isLidSettled {
+    while true {
+      if let report = application.settled(), report.isLidSettled || !application.keeper.lid.isWanted
+      {
+        return report
+      }
       try #require(ContinuousClock.now - start < .seconds(60))
       try await Task.sleep(for: .milliseconds(1))
     }
-    return application.answer(Request(.report))
   }
 
   @Test func staysAwakeWithTheLidClosed() async throws {
@@ -112,8 +119,8 @@ struct AnswerTests {
     #expect(report.withLid)
     #expect(
       Answer(report: report, others: [], now: Date()).line == "Awake, also with the lid closed")
-    // Another end keeps the lid, and says so at once.
-    #expect(application.answer(Request(.seconds(10_800))).withLid)
+    // Another end keeps the lid, and says so when the setting was read again.
+    #expect(try await settled(application, after: .seconds(10_800)).withLid)
     stage.lidJob.hasLid = false
     let problem = application.answer(Request(.on, withLid: true)).problem
     #expect(problem == "This Mac has no lid")

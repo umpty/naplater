@@ -8,6 +8,7 @@ import LocalAuthentication
 package import NaplaterCore
 import OSLog
 import OpenDirectory
+import Synchronization
 
 /// The real lid. Everything here needs no rights, and the kernel forgets it at a restart.
 @MainActor
@@ -157,18 +158,36 @@ package final class SystemLid: LidMachine {
     return values as? [String] ?? []
   }
 
-  private nonisolated static var isEncrypted: Bool {
+  private nonisolated static var isEncrypted: Bool { isEncrypted(asking: fdesetup) }
+
+  private nonisolated static let fdesetup = URL(filePath: "/usr/bin/fdesetup")
+  /// A guard that waits for it for ever would look at nothing else. One that hangs counts as not protecting.
+  private nonisolated static let fdesetupLimit: TimeInterval = 3
+
+  /// Its words say enough. Waiting for its end would let the run loop go on.
+  package nonisolated static func isEncrypted(
+    asking program: URL, within limit: TimeInterval = fdesetupLimit
+  ) -> Bool {
     let process = Process()
-    process.executableURL = URL(filePath: "/usr/bin/fdesetup")
+    process.executableURL = program
     process.arguments = ["isactive"]
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
-    // Its words say enough. Waiting for its end would let the run loop go on.
-    guard (try? process.run()) != nil,
-      let words = try? pipe.fileHandleForReading.readToEnd()
-    else { return false }
-    return String(decoding: words, as: UTF8.self).hasPrefix("true")
+    guard (try? process.run()) != nil else { return false }
+    let words = Mutex(Data())
+    let done = DispatchSemaphore(value: 0)
+    let reader = pipe.fileHandleForReading
+    Thread {
+      let data = (try? reader.readToEnd()) ?? Data()
+      words.withLock { $0 = data }
+      done.signal()
+    }.start()
+    guard done.wait(timeout: .now() + limit) == .success else {
+      kill(process.processIdentifier, SIGKILL)
+      return false
+    }
+    return String(decoding: words.withLock { $0 }, as: UTF8.self).hasPrefix("true")
   }
 
   /// Screen Sharing posts what it gets as events too.

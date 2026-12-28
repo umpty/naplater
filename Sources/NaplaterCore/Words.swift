@@ -65,6 +65,9 @@ package enum Words {
     let what = holder.reasons.isEmpty && holder.keepsDisplay ? ["Display"] : holder.reasons
     let text = (what + [holder.since.map { since($0, now: now) }].compactMap(\.self))
       .joined(separator: ", ")
+    // A name such as `com.apple.pci` is not a sentence.
+    let first = text.prefix(while: { $0 != " " && $0 != "," })
+    if first.contains(".") { return text }
     return text.prefix(1).uppercased() + text.dropFirst()
   }
 
