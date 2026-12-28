@@ -1,12 +1,14 @@
 // Stands between the guard and macOS in the tests. What the guard sends to the kernel about the lid is written down and
 // passed on. A request to sleep is only written down. The Mac has a lid, a battery and a lock as files say.
 #include <CoreGraphics/CoreGraphics.h>
+#include <OpenDirectory/OpenDirectory.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <IOKit/pwr_mgt/IOPMLibDefs.h>
 #include <fcntl.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,9 +18,13 @@
 static int stage(const char *name, int flags) {
   const char *folder = getenv("NAPLATER_STAGE");
   char path[512];
-  if (!folder || snprintf(path, sizeof path, "%s/%s", folder, name) >= (int)sizeof path) return -1;
+  if (!folder) folder = "/tmp/naplater-stage";
+  if (snprintf(path, sizeof path, "%s/%s", folder, name) >= (int)sizeof path) return -1;
   return open(path, flags | O_CLOEXEC, 0600);
 }
+
+// Programs that the guard starts, such as launchctl, may not be able to load this.
+__attribute__((constructor)) static void stay_here(void) { unsetenv("DYLD_INSERT_LIBRARIES"); }
 
 static int is_there(const char *name) {
   int file = stage(name, O_RDONLY);
@@ -95,6 +101,7 @@ static CFDictionaryRef describe(CFTypeRef blob, CFTypeRef source) {
 }
 
 static CFDictionaryRef session(void) {
+  if (is_there("real")) return CGSessionCopyCurrentDictionary();
   // The file says in how many seconds the password counts.
   char digits[16] = "";
   int file = stage("locked", O_RDONLY);
@@ -114,9 +121,37 @@ static CFDictionaryRef session(void) {
   return answer;
 }
 
+static CFTimeInterval unused(CGEventSourceStateID state, CGEventType type) {
+  char digits[16] = "";
+  int file = stage("unused", O_RDONLY);
+  if (file < 0) return CGEventSourceSecondsSinceLastEventType(state, type);
+  ssize_t length = read(file, digits, sizeof digits - 1);
+  digits[length > 0 ? length : 0] = 0;
+  close(file);
+  return atof(digits);
+}
+
+// The account has a password, unless a file says that it has none.
+static CFArrayRef values(ODRecordRef record, ODAttributeType attribute, CFErrorRef *error) {
+  if (is_there("real")) return ODRecordCopyValues(record, attribute, error);
+  if (is_there("open")) return NULL;
+  const void *words[] = {CFSTR(";ShadowHash;"), CFSTR(";SecureToken;")};
+  return CFArrayCreate(NULL, words, 2, &kCFTypeArrayCallBacks);
+}
+
+// FileVault is on, unless a file says that it is off.
+static int spawn(
+    pid_t *process, const char *path, const posix_spawn_file_actions_t *actions,
+    const posix_spawnattr_t *attributes, char *const arguments[], char *const environment[]) {
+  if (strcmp(path, "/usr/bin/fdesetup") || is_there("real")) {
+    return posix_spawn(process, path, actions, attributes, arguments, environment);
+  }
+  char *const words[] = {"echo", is_there("unencrypted") ? "false" : "true", NULL};
+  return posix_spawn(process, "/bin/echo", actions, attributes, words, environment);
+}
+
 static CGError displays(uint32_t most, CGDirectDisplayID *list, uint32_t *count) {
-  (void)most;
-  (void)list;
+  if (is_there("displays")) return CGGetOnlineDisplayList(most, list, count);
   *count = 0;
   return kCGErrorSuccess;
 }
@@ -132,4 +167,7 @@ REPLACE(property, IORegistryEntryCreateCFProperty);
 REPLACE(sources, IOPSCopyPowerSourcesList);
 REPLACE(describe, IOPSGetPowerSourceDescription);
 REPLACE(session, CGSessionCopyCurrentDictionary);
+REPLACE(unused, CGEventSourceSecondsSinceLastEventType);
+REPLACE(values, ODRecordCopyValues);
+REPLACE(spawn, posix_spawn);
 REPLACE(displays, CGGetOnlineDisplayList);

@@ -101,7 +101,7 @@ package struct Holder: Sendable, Equatable {
     case "powerd": "macOS"
     case "rcd": "Media Keys"
     case Assertion.sleepSetting: "Setting of macOS"
-    case "kernel": "Device"
+    case "kernel": "Driver"
     default: nil
     }
   }
@@ -112,6 +112,8 @@ package struct Holder: Sendable, Equatable {
     if assertion.name.lowercased().hasSuffix(".playback") { return "Sound" }
     if assertion.processName == Assertion.sleepSetting { return "Sleep is switched off" }
     if assertion.processName == "backupd" { return "Backup" }
+    // No driver says why, but its name can be looked up.
+    if assertion.processName == "kernel" { return assertion.name.nonEmpty?.shown }
     if assertion.processName == "caffeinate" { return caffeinate(assertion.details) }
     if assertion.name.hasPrefix("NSURLSession") { return "Network" }
     for text in [assertion.reason, assertion.name] where isForPeople(text) {
@@ -142,6 +144,8 @@ package struct Holder: Sendable, Equatable {
 
 extension String {
   private static let longest = 48
+
+  fileprivate var nonEmpty: String? { isEmpty ? nil : self }
 
   /// Fit to stand in one line of a menu, whoever wrote it: no control or invisible characters, and not too long.
   package var shown: String {

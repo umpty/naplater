@@ -11,6 +11,8 @@ package enum ControlProblem: Error, Equatable {
 package struct ControlSocket: Sendable {
   fileprivate static let longestMessage = 16_384
   fileprivate static let patience: TimeInterval = 2
+  /// An application that was just opened is not ready to answer yet.
+  private static let answerLimit: TimeInterval = 15
   private static let backlog: Int32 = 8
 
   package let path: String
@@ -32,7 +34,8 @@ package struct ControlSocket: Sendable {
     defer { close(connection) }
     try Self.write(JSONEncoder().encode(request), to: connection)
     shutdown(connection, SHUT_WR)
-    guard let data = Self.read(from: connection) else {
+    Self.wait(Self.answerLimit, on: connection)
+    guard let data = Self.read(from: connection, within: Self.answerLimit) else {
       throw ControlProblem.failed("naplater does not answer")
     }
     guard let report = try? JSONDecoder().decode(Report.self, from: data) else {
@@ -96,23 +99,30 @@ package struct ControlSocket: Sendable {
   /// No wait without an end, no signal when the other side is gone, and nothing for programs that are started.
   fileprivate static func prepare(_ descriptor: Int32) {
     var on: Int32 = 1
-    var limit = timeval(tv_sec: Int(patience), tv_usec: 0)
     // SAFETY: each option gets a value of its own type and size.
     unsafe setsockopt(
       descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-    unsafe setsockopt(
-      descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
-    unsafe setsockopt(
-      descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+    wait(patience, on: descriptor)
     _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
   }
 
+  private static func wait(_ seconds: TimeInterval, on descriptor: Int32) {
+    var limit = timeval(tv_sec: Int(seconds), tv_usec: 0)
+    for option in [SO_RCVTIMEO, SO_SNDTIMEO] {
+      // SAFETY: the option gets a value of its own type and size.
+      unsafe setsockopt(
+        descriptor, SOL_SOCKET, option, &limit, socklen_t(MemoryLayout<timeval>.size))
+    }
+  }
+
   /// Everything up to the end, or nothing when it is too long or takes too long.
-  fileprivate static func read(from descriptor: Int32) -> Data? {
+  fileprivate static func read(
+    from descriptor: Int32, within limit: TimeInterval = patience
+  ) -> Data? {
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 4096)
     let start = ContinuousClock.now
-    while ContinuousClock.now - start < .seconds(patience) {
+    while ContinuousClock.now - start < .seconds(limit) {
       let count = unsafe Darwin.read(descriptor, &buffer, buffer.count)
       if count == 0 { return data }
       guard count > 0 else {

@@ -53,6 +53,11 @@ struct HolderTests {
     #expect(Words.holder(holders[1], now: Self.start + 1).hasPrefix("Since "))
   }
 
+  @Test func namesDrivers() {
+    let holders = all([assertion(0, "kernel", "com.example.driver"), assertion(0, "kernel", "")])
+    #expect(holders.map(\.name) == ["Driver"] && holders[0].reasons == ["com.example.driver"])
+  }
+
   @Test func leavesOutNumbers() {
     let number = "ACCE1D86-013F-42A8-92CE-71E0604F7C11"
     #expect(all([assertion(9, "cloudd", "NSURLSessionTask \(number)")])[0].reasons == ["Network"])

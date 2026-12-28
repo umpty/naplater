@@ -89,7 +89,7 @@ final class FakeSurroundings: Surroundings {
 @MainActor
 final class FakeLidJob: LidJob {
   var hasLid = true
-  var locks: Bool? = true
+  var locks = Lid.Lock.atOnce
   var failed: () -> Void = {}
   /// Happens while the guard starts, as whatever else goes on in the application then.
   var during: () -> Void = {}
@@ -98,14 +98,18 @@ final class FakeLidJob: LidJob {
   private(set) var starts = 0
   private var ended: @MainActor () -> Void = {}
 
-  func start(limit: Int, deadline: TimeInterval?) {
+  func start(limit: Int, deadline: TimeInterval?) -> Int {
     starts += 1
+    let number = starts
     during()
     running = (limit, deadline)
+    return number
   }
 
   /// Every guard that was ended from here.
   private(set) var stops = 0
+  /// Also when none ran that is known here.
+  private(set) var calls = 0
 
   func confirm(_ process: Int32, plan: Int, ended: @escaping @MainActor () -> Void) {
     self.ended = ended
@@ -114,12 +118,13 @@ final class FakeLidJob: LidJob {
   func leave() { running = nil }
 
   func stop() {
+    calls += 1
     if running != nil { stops += 1 }
     running = nil
   }
 
   func settle() async {}
-  func locksAtOnce() async -> Bool? { locks }
+  func lock() async -> Lid.Lock { locks }
   func die() { ended() }
 }
 

@@ -123,6 +123,19 @@ extension RealMac {
       withExtendedLifetime(server) {}
     }
 
+    /// As one that was opened a moment ago.
+    @Test func waitsForAnApplicationThatIsBusy() async throws {
+      let home = Home()
+      let off = try reply()
+      let server = try ControlServer(home.socket) { _ in
+        Thread.sleep(forTimeInterval: 3)
+        return off
+      }
+      let result = try await run(["off"], home)
+      #expect(result.status == 0 && result.output == "Off\n")
+      withExtendedLifetime(server) {}
+    }
+
     @Test func passesOnWhatIsWrong() async throws {
       let home = Home()
       let refusal = try reply(

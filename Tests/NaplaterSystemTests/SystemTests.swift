@@ -15,12 +15,12 @@ final class NoStorage: PreferencesStorage {
 final class NoLid: LidJob {
   let hasLid = false
   var failed: () -> Void = {}
-  func start(limit: Int, deadline: TimeInterval?) {}
+  func start(limit: Int, deadline: TimeInterval?) -> Int { 0 }
   func confirm(_ process: Int32, plan: Int, ended: @escaping @MainActor () -> Void) {}
   func leave() {}
   func stop() {}
   func settle() async {}
-  func locksAtOnce() async -> Bool? { nil }
+  func lock() async -> Lid.Lock { .unknown }
 }
 
 extension RealMac {
@@ -141,7 +141,8 @@ extension RealMac {
       process.waitUntilExit()
       let lid = SystemLid()
       let job = SystemLidJob(
-        program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"), label: "none")
+        program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"),
+        letGo: {}, label: "none")
       #expect(job.hasLid == text.contains("\"AppleClamshellState\""))
       #expect(lid.facts.isClosed == text.contains("\"AppleClamshellState\" = Yes"))
       #expect(lid.facts.power == SystemSurroundings().power)
@@ -200,13 +201,35 @@ extension RealMac {
 
     @Test func readsWhenThePasswordIsAskedFor() async {
       let start = "2026-12-27 18:48:23.787 sysadminctl[57374:1626986] "
-      #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is immediate") == true)
-      #expect(SystemLidJob.locksAtOnce(start + "screenLock delay is 300 seconds") == false)
-      #expect(SystemLidJob.locksAtOnce(start + "screenLock is off") == false)
-      #expect(SystemLidJob.locksAtOnce(start + "Unknown state for screenLock (x)") == nil)
+      #expect(SystemLidJob.lock(start + "screenLock delay is immediate") == .atOnce)
+      #expect(SystemLidJob.lock(start + "screenLock delay is 300 seconds") == .later)
+      #expect(SystemLidJob.lock(start + "screenLock is off") == .later)
+      #expect(SystemLidJob.lock(start + "Unknown state for screenLock (x)") == .unknown)
       let job = SystemLidJob(
-        program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"), label: "none")
-      #expect(await job.locksAtOnce() != nil)
+        program: SystemTests.program, folder: URL(filePath: "/tmp/naplater-none"),
+        letGo: {}, label: "none")
+      #expect(await job.lock() != .asking)
+    }
+
+    /// As macOS 15 and 27 answered for accounts with and without a password.
+    @Test func knowsAPasswordOnlyFromFileVault() {
+      let usual = [";ShadowHash;HASHLIST:<x>", ";SecureToken;", ";Kerberosv5;;a@LKDC:SHA1.0"]
+      #expect(SystemLid.protection(authorities: usual, isEncrypted: true) == .password)
+      #expect(SystemLid.protection(authorities: usual, isEncrypted: false) == .unknown)
+      #expect(SystemLid.protection(authorities: [usual[0]], isEncrypted: true) == .unknown)
+      #expect(SystemLid.protection(authorities: [], isEncrypted: true) == .none)
+      #expect(SystemLid.protection(authorities: nil, isEncrypted: true) == .unknown)
+    }
+
+    @Test func readsTheMakerOfAConnectedDisplay() {
+      let apple: [String: Any] = [
+        "DisplayAttributes": ["ProductAttributes": ["LegacyManufacturerID": 19501, "ProductID": 7]]
+      ]
+      let wanted = SystemLid.ConnectedDisplay(maker: 19501, model: 7)
+      #expect(SystemLid.ConnectedDisplay(apple) == wanted)
+      #expect(
+        SystemLid.ConnectedDisplay(["DisplayVendorID": 19501, "DisplayProductID": 7]) == wanted)
+      #expect(SystemLid.ConnectedDisplay([:]) == nil)
     }
 
     @Test func readsTheBattery() {
@@ -319,8 +342,9 @@ extension RealMac {
       let wrong = try run(["nonsense"])
       #expect(wrong.status == 2)
       #expect(wrong.output.contains("USAGE"))
-      // Without the words of launchd it must not touch the lid.
-      for words in [[], ["1"], ["plan.json"], ["/tmp/plan"], ["/tmp/a.json", "x"]] {
+      // Without the words of launchd it must not touch the lid, and no file.
+      let foreign = "/tmp/io.github.umpty.naplater.lid.json"
+      for words in [[], ["1"], ["plan.json"], ["/tmp/plan"], [foreign], [foreign, "x"]] {
         #expect(try run(["lid-guard"] + words).status == 2)
       }
     }

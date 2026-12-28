@@ -57,8 +57,8 @@ package final class Keeper {
   private let around: any Surroundings
   private let store: PreferencesStore
   private let lidJob: any LidJob
-  /// The deadline and the limit that the guard was started with.
-  private var guarded: (deadline: TimeInterval?, limit: Int)?
+  /// What the guard was started with, and the number of its plan.
+  private var guarded: (deadline: TimeInterval?, limit: Int, plan: Int)?
 
   package init(
     assertions: any Assertions, clock: any Clock, around: any Surroundings, lidJob: any LidJob,
@@ -101,6 +101,12 @@ package final class Keeper {
   }
 
   package func turnOff() {
+    // Also when there should be none. One that nobody knows of ends here.
+    if hasLid { letGoOfLid() }
+    turnOffRules()
+  }
+
+  private func turnOffRules() {
     rules.turnOff(facts().facts)
     around.watch(nil) {}
     settle()
@@ -139,8 +145,12 @@ package final class Keeper {
     lidJob.stop()
   }
 
+  /// Whether the lid was wished when the program began to end, which a stuck launchd may leave held.
+  package private(set) var heldAtEnd = false
+
   /// Before the program ends.
   package func end() async {
+    heldAtEnd = lid.isWanted
     letGoOfLid()
     await lidJob.settle()
   }
@@ -149,13 +159,13 @@ package final class Keeper {
   package func askAboutLock() {
     guard lid.isWanted else { return }
     Task { [weak self, lidJob] in
-      let locksAtOnce = await lidJob.locksAtOnce()
-      self?.lid.know(locksAtOnce: locksAtOnce)
+      let lock = await lidJob.lock()
+      self?.lid.know(lock)
     }
   }
 
   package func turnOffLid() {
-    lid.drop()
+    letGoOfLid()
     settle()
   }
 
@@ -168,7 +178,12 @@ package final class Keeper {
 
   /// The guard ends what keeps the Mac awake too: with a low or hot Mac in a bag nothing of it may go on.
   package func hear(_ news: LidNews) {
-    guard lid.isWanted else { return }
+    guard lid.isWanted else {
+      if case .held = news { lidJob.stop() }
+      return
+    }
+    // The last words of the one before. One without a plan speaks for a guard that was killed before it could.
+    if case .ended(_, let plan) = news, plan != guarded?.plan, plan != LidPlan.none { return }
     lid.hear(news, at: clock.now.date)
     switch news {
     case .held(let process, let plan) where lid.isHeld:
@@ -177,7 +192,7 @@ package final class Keeper {
       // It still puts a closed Mac to sleep, and stopping it now would prevent that.
       guarded = nil
       lidJob.leave()
-      turnOff()
+      turnOffRules()
     case .held, .alone, .slept: settle()
     }
   }
@@ -197,9 +212,11 @@ package final class Keeper {
     {
       return
     }
-    guarded = (deadline, limit)
     lid.plan()
-    lidJob.start(limit: limit, deadline: deadline)
+    // Known before the guard starts, because whatever happens meanwhile must not start another one.
+    guarded = (deadline, limit, 0)
+    let plan = lidJob.start(limit: limit, deadline: deadline)
+    guarded?.plan = plan
   }
 
   /// What macOS is asked to prevent. In a closed Mac the display may turn off, and only the Mac stays awake.

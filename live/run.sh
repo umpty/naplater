@@ -11,6 +11,9 @@ out=$2
 mkdir -p "$out"
 sw_vers
 
+# Behind a locked screen, or a question of macOS, a step would wait for ever.
+within() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
+
 mount=$(mktemp -d)
 hdiutil attach -quiet -nobrowse -mountpoint "$mount" "$image"
 cp -R "$mount/naplater.app" /Applications/
@@ -25,13 +28,13 @@ swiftc -swift-version 5 -suppress-warnings live/main.swift -o "$RUNNER_TEMP/driv
 # The first picture can make the system ask whether pictures are allowed, over everything else. A person clicks Allow.
 screencapture -x "$out/first.png"
 sleep 3
-osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' || true
+within 30 osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' || true
 sleep 1
 screencapture -x "$out/first.png"
 
 status=0
 mkdir -p "$out/images"
-"$RUNNER_TEMP/driver" "$out/images" "$image" | tee "$out/images/result.txt" || status=1
+within 600 "$RUNNER_TEMP/driver" "$out/images" "$image" | tee "$out/images/result.txt" || status=1
 for look in light dark; do
   if [ "$look" = dark ]; then
     osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
@@ -40,7 +43,7 @@ for look in light dark; do
   mkdir -p "$out/$look"
   defaults delete io.github.umpty.naplater 2> /dev/null || true
   open /Applications/naplater.app
-  "$RUNNER_TEMP/driver" "$out/$look" | tee "$out/$look/result.txt" || status=1
+  within 600 "$RUNNER_TEMP/driver" "$out/$look" | tee "$out/$look/result.txt" || status=1
 done
 
 open /Applications/naplater.app
@@ -54,6 +57,6 @@ if lsof -nP -a -i -p "$process"; then
   echo "it opened a network connection" >&2
   status=1
 fi
-"$RUNNER_TEMP/driver" "$out/lock" || status=1
+within 600 "$RUNNER_TEMP/driver" "$out/lock" || status=1
 rm -rf "$out/new"
 exit "$status"

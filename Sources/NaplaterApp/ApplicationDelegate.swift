@@ -20,7 +20,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         assertions: SystemAssertions(), clock: clock, around: SystemSurroundings(),
         lidJob: SystemLidJob(
           program: Bundle.main.executableURL ?? Bundle.main.bundleURL,
-          folder: ControlSocket.standard.folder),
+          folder: ControlSocket.standard.folder, letGo: { SystemLid.letGo() }),
         programs: SystemPrograms(), hotKeys: CarbonHotKeys(), login: SystemLoginItem(),
         defaults: UserDefaults.standard, character: { KeyboardMap.current.character(for: $0) }))
     super.init()
@@ -96,6 +96,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   private func endNow(_ sender: NSApplication) {
     guard !hasEnded else { return }
     hasEnded = true
+    if application.keeper.heldAtEnd { SystemLid.letGo() }
     sender.reply(toApplicationShouldTerminate: true)
   }
 
