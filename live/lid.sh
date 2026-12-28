@@ -175,6 +175,41 @@ wait_for 20 is_clean
 check "and leaves nothing" $?
 remove
 
+quit() {
+  osascript -e 'tell application "naplater" to quit' > /dev/null 2>&1
+  wait_for 10 is_off
+}
+none_left() {
+  pkill -9 -x naplater-lid
+  launchctl bootout "$job" > /dev/null 2>&1
+  rm -rf "$support"
+}
+
+echo "== quitting"
+for state in frozen running; do
+  install
+  hold
+  [ $state = frozen ] && pkill -STOP -x naplater-lid
+  : > "$NAPLATER_STAGE/record"
+  quit
+  check "$state: naplater quits" $?
+  wait_for 10 is_let_go
+  check "$state: it lets go of the lid within ten seconds" $? "$(last)"
+  none_left
+  remove
+done
+install
+open /Applications/naplater.app
+wait_for 20 pgrep -x naplater
+sleep 5
+: > "$NAPLATER_STAGE/record"
+quit
+check "unused: naplater quits" $?
+sleep 15
+[ -z "$(cat "$NAPLATER_STAGE/record" 2> /dev/null)" ]
+check "unused: it sends nothing" $? "$(cat "$NAPLATER_STAGE/record")"
+remove
+
 if [ -n "$password" ]; then
   echo "== the real lock"
   user=$(id -un)
