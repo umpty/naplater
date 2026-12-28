@@ -221,6 +221,24 @@ extension RealMac {
       #expect(SystemLid.protection(authorities: nil, isEncrypted: true) == .unknown)
     }
 
+    @Test func doesNotWaitForAnFdesetupThatHangs() throws {
+      let folder = URL(filePath: "/tmp/naplater-\(UUID().uuidString.prefix(8))")
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      func stand(in script: String) throws -> URL {
+        let file = folder.appending(path: "fdesetup\(script.count)")
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path())
+        return file
+      }
+      #expect(SystemLid.isEncrypted(asking: try stand(in: "echo true"), within: 5))
+      #expect(!SystemLid.isEncrypted(asking: try stand(in: "echo false"), within: 5))
+      let start = ContinuousClock.now
+      #expect(!SystemLid.isEncrypted(asking: try stand(in: "exec sleep 60"), within: 1))
+      #expect(!SystemLid.isEncrypted(asking: try stand(in: "echo true; exec sleep 60"), within: 1))
+      #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
     @Test func readsTheMakerOfAConnectedDisplay() {
       let apple: [String: Any] = [
         "DisplayAttributes": ["ProductAttributes": ["LegacyManufacturerID": 19501, "ProductID": 7]]

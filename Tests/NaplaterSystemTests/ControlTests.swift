@@ -92,6 +92,35 @@ extension RealMac {
       withExtendedLifetime(server) {}
     }
 
+    /// The setting of the lock can have changed since the one before.
+    @Test func waitsForTheSettingBeforeItSaysWhatItPromises() async throws {
+      let home = Home()
+      let first = try reply(
+        """
+        {"process":\(getpid()),"scope":"mac","state":"awake","words":"Awake","withLid":false,
+        "isLidSettled":false}
+        """)
+      let last = try reply(
+        """
+        {"process":\(getpid()),"scope":"mac","state":"awake","words":"Awake","withLid":false,
+        "isLidSettled":true,"lidWords":"Will sleep: password is not asked immediately"}
+        """)
+      var looks = 0
+      let server = try ControlServer(
+        home.socket, answer: { _ in first },
+        settled: {
+          looks += 1
+          return looks < 4 ? nil : last
+        })
+      let assertions = SystemAssertions()
+      let id = try assertions.hold(.system, name: "naplater", limit: 30)
+      defer { assertions.release(id) }
+      let answer = try await run(["status", "--json"], home)
+      #expect(looks == 4)
+      #expect(answer.output.contains("\"lid\":\"Will sleep: password is not asked immediately\""))
+      withExtendedLifetime(server) {}
+    }
+
     @Test func asksTheApplication() async throws {
       let home = Home()
       var asked: [Request.Wish] = []

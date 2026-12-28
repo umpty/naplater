@@ -95,6 +95,9 @@ package struct LidRules: Sendable {
   private static let farewell: TimeInterval = 1.5
   /// How long nobody may have used a closed Mac that was unlocked, as over Screen Sharing, until it has to lock again.
   package static let unusedLimit: TimeInterval = 120
+  /// How long a closed Mac that was unlocked may stay unlocked, however much it is used. A program that moves the pointer
+  /// by itself would keep it open for ever otherwise.
+  package static let unlockedLimit: TimeInterval = 15 * 60
   /// How often a closed Mac is looked at. macOS does not tell of everything that unlocks it.
   package static let interval: TimeInterval = 5
   /// In percent. With the lid closed no choice goes below it.
@@ -110,6 +113,8 @@ package struct LidRules: Sendable {
   }
 
   private var lock = Lock.open
+  /// When it was seen unlocked first, after it was locked.
+  private var unlockedAt: TimeInterval?
   /// Closed at another display, until that is really gone.
   private var isAtDesk = false
   private var leftDeskAt: TimeInterval?
@@ -121,6 +126,7 @@ package struct LidRules: Sendable {
   package mutating func decide(_ facts: LidFacts, at uptime: TimeInterval) -> LidStep {
     if !facts.isAlone {
       lock = .open
+      unlockedAt = nil
       leftDeskAt = nil
       isAtDesk = facts.isClosed
     }
@@ -144,13 +150,16 @@ package struct LidRules: Sendable {
     case .open: return turnOff(uptime)
     case _ where facts.isLocked:
       lock = .locked
+      unlockedAt = nil
       return .closed(turnsOff: false, again: Self.interval)
     case .asked(let start):
       let left = start + Self.patience - uptime
       return left <= 0 ? .end(.unlocked) : .closed(turnsOff: false, again: left)
     case .locked:
-      // Somebody unlocked it, and is left alone for as long as they work.
-      let left = Self.unusedLimit - facts.unused
+      // Somebody unlocked it, and is left alone for as long as they work, but not for ever.
+      let since = unlockedAt ?? uptime
+      unlockedAt = since
+      let left = min(Self.unusedLimit - facts.unused, since + Self.unlockedLimit - uptime)
       return left <= 0
         ? turnOff(uptime) : .closed(turnsOff: false, again: min(left, Self.interval))
     }
@@ -158,6 +167,7 @@ package struct LidRules: Sendable {
 
   private mutating func turnOff(_ uptime: TimeInterval) -> LidStep {
     lock = .asked(uptime)
+    unlockedAt = nil
     return .closed(turnsOff: true, again: Self.patience)
   }
 }
@@ -359,6 +369,9 @@ package struct Lid: Sendable, Equatable {
   }
 
   package fileprivate(set) var lock = Lock.asking
+  /// How many times the setting was asked for and not yet answered. What was known before may be old.
+  package fileprivate(set) var checks = 0
+  package var isChecking: Bool { checks > 0 }
   /// The guard said that macOS took it.
   package fileprivate(set) var isHeld = false
   package fileprivate(set) var isAlone = false
@@ -399,12 +412,17 @@ package struct Lid: Sendable, Equatable {
     }
   }
 
-  package mutating func know(_ lock: Lock) { self.lock = lock }
+  package mutating func check() { checks += 1 }
+
+  package mutating func know(_ lock: Lock) {
+    self.lock = lock
+    checks = max(0, checks - 1)
+  }
 
   /// The Mac will stay awake, as far as anybody can know before the lid is closed.
   package var isSure: Bool { isHeld && lock == .atOnce }
   /// Nothing more is to come that could change `isSure` by itself.
-  package var isSettled: Bool { !isStarting && lock != .asking }
+  package var isSettled: Bool { !isStarting && lock != .asking && !isChecking }
 
   /// The process that held it is gone, and with it the certainty.
   package mutating func lose() {

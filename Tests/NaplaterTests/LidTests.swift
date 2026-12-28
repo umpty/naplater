@@ -82,6 +82,29 @@ struct LidTests {
     withExtendedLifetime(lid) {}
   }
 
+  /// A program that moves the pointer by itself is use for ever.
+  @Test func aMacThatStaysUnlockedLocksAgainAfterTheLongestTime() {
+    func work(_ seconds: TimeInterval) {
+      for _ in 0..<Int(seconds / 5) { clock.pass(5) }
+    }
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    clock.pass(3)
+    machine.facts.isLocked = false
+    machine.facts.unused = 0
+    work(840)
+    #expect(machine.isHeld && machine.done == ["hold", "display off"])
+    work(70)
+    #expect(machine.done == ["hold", "display off", "display off"])
+    work(60)
+    machine.facts.isLocked = false
+    work(840)
+    #expect(machine.done.count == 3 && log.ended == nil)
+    work(70)
+    #expect(machine.done.count == 4 && machine.isHeld && log.ended == nil)
+    withExtendedLifetime(lid) {}
+  }
+
   /// Nobody was told that it was unlocked, or that it asks for nothing any more.
   @Test func aMacThatDoesNotLockAgainSleeps() {
     let (lid, log) = start()

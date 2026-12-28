@@ -68,7 +68,14 @@ package final class Application {
         if request.withLid { keeper.turnOnWithLid(length) } else { keeper.turnOn(length) }
       }
     }
+    // The setting can change at any time, and a report must not promise what it was.
+    if problem == nil, request.asksForLock { keeper.askAboutLock() }
     return Report(keeper, scope: store.current.scope, problem: problem)
+  }
+
+  /// The report again when the setting was read, and nothing while it is not.
+  package func settled() -> Report? {
+    keeper.lid.isChecking ? nil : Report(keeper, scope: store.current.scope)
   }
 
   private struct Refusal: Error { let text: String }

@@ -30,7 +30,7 @@ When you close the lid, the display turns off, and with it macOS locks the Mac. 
 | The closed Mac stays awake | The closed Mac goes to sleep |
 |---|---|
 | while it is locked, cool enough, and on a charger or above the battery limit | when it does not lock within five seconds |
-| while somebody who unlocked it works on it, as over Screen Sharing | when it was unlocked, nobody used it for two minutes, and it does not lock again |
+| while somebody who unlocked it works on it, as over Screen Sharing, for up to 15 minutes | when it was unlocked, nobody used it for two minutes or it was unlocked for 15 minutes, and it does not lock again |
 | while another display is connected with a cable. Then nothing is locked or turned off | on battery below the battery limit, and always below 10 percent |
 | | when macOS reports that it is seriously hot |
 | | when nobody would be asked for a password |
@@ -40,7 +40,7 @@ Locked means that macOS asks for the password as soon as somebody opens the Mac.
 
 **It needs FileVault.** macOS does not tell whether an account has a password, and trying an empty one would leave a line about a failed login. With FileVault on, macOS takes no account without a password, unless an administrator removed the password rules of macOS. With FileVault off nobody can be sure, so the closed Mac goes to sleep.
 
-Whoever unlocks a closed Mac, as over Screen Sharing, may work on it. When nobody typed or moved the pointer for two minutes, the display turns off and the Mac locks again. So for up to two minutes after that work, somebody who opens the Mac can use it.
+Whoever unlocks a closed Mac, as over Screen Sharing, may work on it. When nobody typed or moved the pointer for two minutes, the display turns off and the Mac locks again. So for up to two minutes after that work, somebody who opens the Mac can use it. A program that moves the pointer by itself does not keep it open longer: 15 minutes after an unlock the display turns off and the Mac locks again, whatever is used.
 
 A display that a program makes up does not count, and neither does one over the network or through a DisplayLink adapter. With such a one the closed Mac locks as if it were alone, and goes on once you unlocked it.
 
