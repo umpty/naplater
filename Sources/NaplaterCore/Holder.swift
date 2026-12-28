@@ -113,6 +113,7 @@ package struct Holder: Sendable, Equatable {
     if assertion.processName == Assertion.sleepSetting { return "Sleep is switched off" }
     if assertion.processName == "backupd" { return "Backup" }
     if assertion.processName == "caffeinate" { return caffeinate(assertion.details) }
+    if assertion.name.hasPrefix("NSURLSession") { return "Network" }
     for text in [assertion.reason, assertion.name] where isForPeople(text) {
       return text.hasSuffix(".") ? String(text.dropLast()).shown : text.shown
     }
@@ -128,10 +129,14 @@ package struct Holder: Sendable, Equatable {
     return "Until \(String(command).shown) ends"
   }
 
+  /// Longer ones are numbers of something.
+  private static let longestWord = 24
+
   /// Names such as `com.apple.BTStack` say nothing to anybody.
   private static func isForPeople(_ text: String) -> Bool {
     let words = text.split(separator: " ")
-    return words.count > 1 && !words.contains { $0.contains("::") || $0.hasPrefix("com.") }
+    return words.count > 1
+      && !words.contains { $0.contains("::") || $0.hasPrefix("com.") || $0.count > longestWord }
   }
 }
 

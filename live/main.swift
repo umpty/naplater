@@ -379,7 +379,8 @@ let format = DateFormatter()
 format.dateFormat = "MMddHHmm"
 run("/usr/bin/sudo", ["date", format.string(from: Date() + 3600)])
 check("a clock that is set ahead ends it", waitFor(5) { listed().isEmpty } != nil)
-run("/usr/bin/sudo", ["sntp", "-sS", "time.apple.com"])
+// Not from a time server, which a worker cannot reach.
+run("/usr/bin/sudo", ["date", format.string(from: Date() - 3600)])
 check("the right time turns it on again", waitFor(10) { kinds() == both } != nil)
 
 // MARK: Commands
