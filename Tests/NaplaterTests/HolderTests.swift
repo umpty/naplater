@@ -53,6 +53,12 @@ struct HolderTests {
     #expect(Words.holder(holders[1], now: Self.start + 1).hasPrefix("Since "))
   }
 
+  @Test func leavesOutNumbers() {
+    let number = "ACCE1D86-013F-42A8-92CE-71E0604F7C11"
+    #expect(all([assertion(9, "cloudd", "NSURLSessionTask \(number)")])[0].reasons == ["Network"])
+    #expect(all([assertion(9, "x", "Task \(number)")])[0].reasons.isEmpty)
+  }
+
   @Test func namesTheCommandOfCaffeinate() {
     var waiting = assertion(10, "caffeinate", "caffeinate command-line tool")
     waiting.details = "caffeinate asserting on behalf of '/usr/bin/make' (pid 48473)"
