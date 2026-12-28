@@ -251,6 +251,8 @@ extension RealMac {
         }
         bench.keeper.turnOnWithLid(.until(Date() + 3600))
         await bench.job.settle()
+        // Longer than the application waits for a guard before it starts another.
+        try await Task.sleep(for: .seconds(6))
         #expect(bench.record() == ["hold"])
         #expect(Set(bench.holders) == [holder])
         #expect(bench.keeper.lid.isHeld)

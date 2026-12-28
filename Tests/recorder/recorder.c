@@ -23,6 +23,9 @@ static int stage(const char *name, int flags) {
   return open(path, flags | O_CLOEXEC, 0600);
 }
 
+// Programs that the guard starts, such as launchctl, may not be able to load this.
+__attribute__((constructor)) static void stay_here(void) { unsetenv("DYLD_INSERT_LIBRARIES"); }
+
 static int is_there(const char *name) {
   int file = stage(name, O_RDONLY);
   if (file < 0) return 0;

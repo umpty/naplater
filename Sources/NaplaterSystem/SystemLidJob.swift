@@ -28,6 +28,8 @@ package final class SystemLidJob: LidJob {
   /// Not from one, so that no plan of an application before this one has the same.
   private var lastNumber = Int.random(in: 1...1 << 40)
   private var startsAnew = false
+  /// The guard can answer before launchd does.
+  private var isConfirmed = false
   private var isAsked = false
   private var asking: Task<Void, Never>?
   private var waiting: Task<Void, Never>?
@@ -51,6 +53,7 @@ package final class SystemLidJob: LidJob {
   package func start(limit: Int, deadline: TimeInterval?) -> Int {
     lastNumber += 1
     startsAnew = false
+    isConfirmed = false
     ask(
       LidPlan(
         number: lastNumber, application: application, program: program.path(percentEncoded: false),
@@ -69,9 +72,13 @@ package final class SystemLidJob: LidJob {
   }
 
   package func confirm(_ process: Int32, plan: Int, ended: @escaping @MainActor () -> Void) {
-    if plan == lastNumber { waiting?.cancel() }
+    if plan == lastNumber {
+      isConfirmed = true
+      waiting?.cancel()
+    }
     guards.watch(process) { [weak self] in
       // launchd starts it again. When it cannot, nobody would let go of the lid.
+      self?.isConfirmed = false
       self?.waitForGuard()
       ended()
     }
@@ -127,7 +134,7 @@ package final class SystemLidJob: LidJob {
 
   private func waitForGuard() {
     waiting?.cancel()
-    guard let wish else { return }
+    guard let wish, !isConfirmed else { return }
     waiting = Task {
       try? await Task.sleep(for: Self.patience[startsAnew ? 1 : 0])
       guard !Task.isCancelled else { return }

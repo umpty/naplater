@@ -41,6 +41,8 @@ is_gone() { ! pgrep -x naplater-lid > /dev/null && ! launchctl print "$job" > /d
 is_clean() { is_gone && [ -z "$(find "$support" -name '*lid*' 2> /dev/null)" ]; }
 is_off() { ! pgrep -x naplater > /dev/null; }
 stage() { for name in "$@"; do echo "${name#*=}" > "$NAPLATER_STAGE/${name%%=*}"; done; }
+# macOS tells the guard about a real lid. A made one cannot, so the guard gets a signal.
+look() { pkill -USR1 -x naplater-lid; }
 unstage() { for name in "$@"; do rm -f "$NAPLATER_STAGE/$name"; done; }
 install() {
   cp -R "$work/naplater.app" /Applications/ || exit 1
@@ -151,6 +153,7 @@ for state in open unencrypted; do
   check "$state: it promises nothing" "$(($? == 1 ? 0 : 1))"
   wait_for 20 is_held
   stage closed=
+  look
   wait_for 20 sleeps
   check "$state: a closed Mac sleeps" $? "$(last)"
   wait_for 20 is_clean
@@ -182,6 +185,7 @@ if [ -n "$password" ]; then
   check "at once it promises" $?
   : > "$NAPLATER_STAGE/record"
   stage closed=
+  look
   sleep 20
   is_held
   check "it locks and holds" $? "$(cat "$NAPLATER_STAGE/record")"
