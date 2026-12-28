@@ -59,6 +59,9 @@ package enum LidStep: Sendable, Equatable {
 
 /// What the application wants of the guard. It can change while the lid is held.
 package struct LidPlan: Sendable, Equatable, Codable {
+  /// In place of a number, for a guard that finds no plan because the one before it ended.
+  package static let none = 0
+
   /// Tells one plan from the next.
   package let number: Int
   package let application: Int32

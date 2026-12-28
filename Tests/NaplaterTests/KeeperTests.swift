@@ -411,6 +411,16 @@ struct KeeperTests {
     #expect(lidJob.calls == before + 1)
   }
 
+  /// Killed after it let go and before it said so. Another one must not hold again.
+  @Test func aGuardWithoutAPlanSpeaksForTheOneBefore() {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5, plan: 1))
+    keeper.hear(.ended(.gone, plan: LidPlan.none))
+    #expect(!keeper.lid.isWanted && keeper.state == .off && lidJob.running == nil)
+    #expect(lidJob.starts == 1)
+  }
+
   /// Turned off and on again before the last words of the first guard came.
   @Test func theLastWordsOfTheOneBeforeEndNothing() {
     let keeper = keeper()

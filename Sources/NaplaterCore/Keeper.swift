@@ -178,8 +178,8 @@ package final class Keeper {
       if case .held = news { lidJob.stop() }
       return
     }
-    // The last words of the one before.
-    if case .ended(_, let plan) = news, plan != guarded?.plan { return }
+    // The last words of the one before. One without a plan speaks for a guard that was killed before it could.
+    if case .ended(_, let plan) = news, plan != guarded?.plan, plan != LidPlan.none { return }
     lid.hear(news, at: clock.now.date)
     switch news {
     case .held(let process, let plan) where lid.isHeld:

@@ -412,14 +412,19 @@ extension RealMac {
     }
 
     /// Ended with the lid closed, and killed before it was done.
-    @Test func aGuardThatIsKilledAtItsEndDoesNotHoldAgain() async throws {
+    /// Now and then before it could say so.
+    @Test(arguments: 1...10)
+    func aGuardThatIsKilledAtItsEndDoesNotHoldAgain(attempt: Int) async throws {
       try await withBench { bench in
         try await bench.closeLid()
         kill(bench.holder, SIGTERM)
         try await Self.wait("it lets go") { bench.record() == ["hold", "let go"] }
         kill(bench.holder, SIGKILL)
         try await letGoAndSleep(bench)
-        #expect(Set(bench.holders).count == 1)
+        // Longer than the application waits for a guard before it starts another.
+        try await Task.sleep(for: .seconds(5))
+        #expect(Set(bench.holders).count == 1 && bench.keeper.state == .off)
+        #expect(bench.record() == ["hold", "let go", "sleep"])
       }
     }
 

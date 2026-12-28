@@ -105,7 +105,7 @@ package final class LidProcess {
 extension LidPlan {
   /// For a guard that nobody wants any more.
   fileprivate static let over = LidPlan(
-    number: 0, application: 1, program: "/", limit: 0, deadline: nil)
+    number: none, application: 1, program: "/", limit: 0, deadline: nil)
 }
 
 /// What `SystemLidJob` made for the guard.
