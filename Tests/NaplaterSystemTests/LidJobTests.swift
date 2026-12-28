@@ -64,7 +64,8 @@ extension RealMac {
           "/usr/bin/xcrun",
           [
             "clang", "-dynamiclib", "-framework", "IOKit", "-framework", "CoreFoundation",
-            "-framework", "CoreGraphics", source.path(percentEncoded: false), "-o", recorder,
+            "-framework", "CoreGraphics", "-framework", "OpenDirectory",
+            source.path(percentEncoded: false), "-o", recorder,
           ])
         try #require(built.status == 0)
         application.executableURL = URL(filePath: "/bin/sleep")
@@ -391,6 +392,18 @@ extension RealMac {
         try bench.set("unused", "121")
         try await letGoAndSleep(bench)
         #expect(bench.end == .unlocked)
+      }
+    }
+
+    @Test(arguments: ["open", "unencrypted"])
+    func aMacThatMayHaveNoPasswordSleeps(state: String) async throws {
+      try await withBench { bench in
+        try bench.set(state)
+        try bench.set("locked", "0")
+        try bench.set("closed")
+        bench.look()
+        try await letGoAndSleep(bench)
+        #expect(bench.end == .unprotected)
       }
     }
 

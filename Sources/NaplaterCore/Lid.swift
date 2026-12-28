@@ -24,7 +24,7 @@ package enum Protection: Sendable, Equatable {
   case none
   /// A watch nearby unlocks the Mac, and nobody is asked.
   case watch
-  /// macOS did not say.
+  /// Nobody can tell whether there is a password without trying one.
   case unknown
 }
 
@@ -347,6 +347,8 @@ package struct Lid: Sendable, Equatable {
     case later
     /// The account has no password.
     case never
+    /// Whether it has one is not known, because FileVault is off.
+    case unsure
     /// A watch unlocks the Mac.
     case watch
     /// macOS did not say.

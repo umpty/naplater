@@ -33,20 +33,24 @@ When you close the lid, the display turns off, and with it macOS locks the Mac. 
 |---|---|
 | while it is locked, cool enough, and on a charger or above the battery limit | when it does not lock within five seconds |
 | while somebody who unlocked it works on it, as over Screen Sharing | when it was unlocked, nobody used it for two minutes, and it does not lock again |
-| while another display is connected. Then nothing is locked or turned off | on battery below the battery limit, and always below 10 percent |
+| while another display is connected with a cable. Then nothing is locked or turned off | on battery below the battery limit, and always below 10 percent |
 | | when macOS reports that it is seriously hot |
 | | when nobody would be asked for a password |
 | | when the time is over, or naplater is turned off or ends |
 
-Locked means that macOS asks for the password as soon as somebody opens the Mac. That is so when System Settings, Lock Screen asks for it immediately after the display turned off, the account has a password, and no Apple Watch nearby unlocks the Mac. Otherwise the closed Mac goes to sleep, and the menu says so before you close it. naplater looks every five seconds for as long as the lid is closed. It asks macOS what it would ask for, and never tries a password.
+Locked means that macOS asks for the password as soon as somebody opens the Mac. That is so when System Settings, Lock Screen asks for it immediately after the display turned off, the account has a password, and no Apple Watch nearby unlocks the Mac. Otherwise the closed Mac goes to sleep, and the menu says so before you close it. naplater looks every five seconds for as long as the lid is closed.
+
+**It needs FileVault.** macOS does not tell whether an account has a password, and trying an empty one would leave a line about a failed login. With FileVault on, macOS takes no account without a password. With FileVault off nobody can be sure, so the closed Mac goes to sleep.
 
 Whoever unlocks a closed Mac, as over Screen Sharing, may work on it. When nobody typed or moved the pointer for two minutes, the display turns off and the Mac locks again. So for up to two minutes after that work, somebody who opens the Mac can use it.
+
+A display that a program makes up does not count, and neither does one over the network or through a DisplayLink adapter. With such a one the closed Mac locks as if it were alone, and goes on once you unlocked it.
 
 With another display on a charger the battery limit and the heat do not count, because macOS keeps the Mac awake there by itself. What happened is in the menu when you open the Mac again.
 
 When naplater quits, is killed, moved to the bin or replaced, the lid counts again, and a closed Mac goes to sleep. A process of its own sees to that. It runs from a copy outside of the application, and macOS starts it again when somebody kills it. Only when both are killed and the application and its folder in Application Support are removed, all in the same second, can nobody do it any more. Opening naplater again repairs that, and so does a restart.
 
-This was tested with the real kernel and a made lid, not with a real MacBook. Not tested are real sleep with the lid closed, the heat, an hour closed on battery, and a charger or a display that comes or goes while the lid is closed. macOS may put the Mac to sleep then all the same. Nor was an Apple Watch tested.
+This was tested with the real kernel and a made lid, not with a real MacBook. Not tested are real sleep with the lid closed, the heat, an hour closed on battery, and a charger or a display that comes or goes while the lid is closed. macOS may put the Mac to sleep then all the same. Nor were an Apple Watch, a display on a Mac with Intel, and a DisplayLink adapter.
 
 ### Triggers
 
@@ -86,7 +90,7 @@ Also keeping awake:
 Music  Sound, since 17:04
 ```
 
-`--lid` keeps it awake with the lid closed too, and fails when the Mac would sleep because the password is not asked immediately. With `--json` the answer is one object: `state` is `awake`, `off`, `low` when the battery is below the limit, or `unconfirmed`, next to `isRunning`, `scope`, `withLid`, `lid`, `until`, `secondsLeft`, `reason` and `others`. What does not apply is left out. `naplater --help` has the exit codes.
+`--lid` keeps it awake with the lid closed too, and fails when the Mac would sleep because of the password. With `--json` the answer is one object: `state` is `awake`, `off`, `low` when the battery is below the limit, or `unconfirmed`, next to `isRunning`, `scope`, `withLid`, `lid`, `until`, `secondsLeft`, `reason` and `others`. What does not apply is left out. `naplater --help` has the exit codes.
 
 ### Battery
 

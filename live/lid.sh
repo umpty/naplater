@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The packaged application with a lid, a battery and a lock made of files, under the real launchd and with the real call
-# to the kernel. With the password of the user it also tries the real lock.
+# to the kernel. With the password of the user, and FileVault on, it also tries the real lock.
 set -uo pipefail
 
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
@@ -65,7 +65,7 @@ hdiutil detach -quiet "$mount"
 recorder=/tmp/recorder.dylib
 replaced=/usr/lib/libobjc.A.dylib
 clang -dynamiclib -framework IOKit -framework CoreFoundation -framework CoreGraphics \
-  -Wl,-reexport_library,"$(xcrun --show-sdk-path)/usr/lib/libobjc.A.tbd" -compatibility_version 300 \
+  -framework OpenDirectory -Wl,-reexport_library,"$(xcrun --show-sdk-path)/usr/lib/libobjc.A.tbd" -compatibility_version 300 \
   -install_name "$recorder" Tests/recorder/recorder.c -o "$recorder" || exit 1
 program="$work/naplater.app/Contents/MacOS/naplater"
 lipo -thin "$(uname -m)" "$program" -output "$program.one" && mv "$program.one" "$program"
@@ -144,6 +144,19 @@ unstage closed
 wait_for 20 is_clean
 check "off leaves nothing" $?
 
+echo "== an account that may have no password"
+for state in open unencrypted; do
+  stage locked=0 "$state="
+  "$naplater" on --lid
+  check "$state: it promises nothing" "$(($? == 1 ? 0 : 1))"
+  wait_for 20 is_held
+  stage closed=
+  wait_for 20 sleeps
+  check "$state: a closed Mac sleeps" $? "$(last)"
+  wait_for 20 is_clean
+  unstage closed "$state"
+done
+
 echo "== unlocked while closed"
 stage locked=0 closed= unused=5
 hold
@@ -187,18 +200,9 @@ if [ -n "$password" ]; then
   check "unlocked, unused and without a lock it sleeps" $? "$(cat "$NAPLATER_STAGE/record")"
   remove
   sysadminctl -screenLock immediate -password "$password"
-  dscl . -passwd "/Users/$user" "$password" ""
-  install
-  stage real=
-  "$naplater" on --lid
-  check "without a password it promises nothing" "$(($? == 1 ? 0 : 1))"
-  "$naplater" status
-  stage closed=
-  wait_for 20 sleeps
-  check "without a password it sleeps" $? "$(last)"
+  dscl . -passwd "/Users/$user" "$password" "" 2> /dev/null
+  check "FileVault takes no account without a password" "$(($? != 0 ? 0 : 1))"
   dscl . -readpl "/Users/$user" accountPolicyData failedLoginCount
-  remove
-  dscl . -passwd "/Users/$user" "" "$password"
 fi
 
 rm -rf "$work" "$NAPLATER_STAGE" "$recorder"

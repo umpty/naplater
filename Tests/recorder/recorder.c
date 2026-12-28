@@ -1,12 +1,14 @@
 // Stands between the guard and macOS in the tests. What the guard sends to the kernel about the lid is written down and
 // passed on. A request to sleep is only written down. The Mac has a lid, a battery and a lock as files say.
 #include <CoreGraphics/CoreGraphics.h>
+#include <OpenDirectory/OpenDirectory.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <IOKit/pwr_mgt/IOPMLibDefs.h>
 #include <fcntl.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,9 +128,27 @@ static CFTimeInterval unused(CGEventSourceStateID state, CGEventType type) {
   return atof(digits);
 }
 
+// The account has a password, unless a file says that it has none.
+static CFArrayRef values(ODRecordRef record, ODAttributeType attribute, CFErrorRef *error) {
+  if (is_there("real")) return ODRecordCopyValues(record, attribute, error);
+  if (is_there("open")) return NULL;
+  const void *words[] = {CFSTR(";ShadowHash;"), CFSTR(";SecureToken;")};
+  return CFArrayCreate(NULL, words, 2, &kCFTypeArrayCallBacks);
+}
+
+// FileVault is on, unless a file says that it is off.
+static int spawn(
+    pid_t *process, const char *path, const posix_spawn_file_actions_t *actions,
+    const posix_spawnattr_t *attributes, char *const arguments[], char *const environment[]) {
+  if (strcmp(path, "/usr/bin/fdesetup") || is_there("real")) {
+    return posix_spawn(process, path, actions, attributes, arguments, environment);
+  }
+  char *const words[] = {"echo", is_there("unencrypted") ? "false" : "true", NULL};
+  return posix_spawn(process, "/bin/echo", actions, attributes, words, environment);
+}
+
 static CGError displays(uint32_t most, CGDirectDisplayID *list, uint32_t *count) {
-  (void)most;
-  (void)list;
+  if (is_there("displays")) return CGGetOnlineDisplayList(most, list, count);
   *count = 0;
   return kCGErrorSuccess;
 }
@@ -145,4 +165,6 @@ REPLACE(sources, IOPSCopyPowerSourcesList);
 REPLACE(describe, IOPSGetPowerSourceDescription);
 REPLACE(session, CGSessionCopyCurrentDictionary);
 REPLACE(unused, CGEventSourceSecondsSinceLastEventType);
+REPLACE(values, ODRecordCopyValues);
+REPLACE(spawn, posix_spawn);
 REPLACE(displays, CGGetOnlineDisplayList);

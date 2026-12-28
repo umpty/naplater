@@ -1,5 +1,4 @@
 import Foundation
-import LocalAuthentication
 import NaplaterCore
 import NaplaterInterface
 import NaplaterSystem
@@ -212,12 +211,25 @@ extension RealMac {
       #expect(await job.lock() != .asking)
     }
 
-    /// As macOS 15 and 27 answered.
-    @Test func knowsWhatProtectsALock() {
-      #expect(SystemLid.protection(password: nil, watch: .companionNotAvailable) == .password)
-      #expect(SystemLid.protection(password: nil, watch: nil) == .watch)
-      #expect(SystemLid.protection(password: .passcodeNotSet, watch: nil) == .none)
-      #expect(SystemLid.protection(password: .notInteractive, watch: nil) == .unknown)
+    /// As macOS 15 and 27 answered for accounts with and without a password.
+    @Test func knowsAPasswordOnlyFromFileVault() {
+      let usual = [";ShadowHash;HASHLIST:<x>", ";SecureToken;", ";Kerberosv5;;a@LKDC:SHA1.0"]
+      #expect(SystemLid.protection(authorities: usual, isEncrypted: true) == .password)
+      #expect(SystemLid.protection(authorities: usual, isEncrypted: false) == .unknown)
+      #expect(SystemLid.protection(authorities: [usual[0]], isEncrypted: true) == .unknown)
+      #expect(SystemLid.protection(authorities: [], isEncrypted: true) == .none)
+      #expect(SystemLid.protection(authorities: nil, isEncrypted: true) == .unknown)
+    }
+
+    @Test func readsTheMakerOfAConnectedDisplay() {
+      let apple: [String: Any] = [
+        "DisplayAttributes": ["ProductAttributes": ["LegacyManufacturerID": 19501, "ProductID": 7]]
+      ]
+      let wanted = SystemLid.ConnectedDisplay(maker: 19501, model: 7)
+      #expect(SystemLid.ConnectedDisplay(apple) == wanted)
+      #expect(
+        SystemLid.ConnectedDisplay(["DisplayVendorID": 19501, "DisplayProductID": 7]) == wanted)
+      #expect(SystemLid.ConnectedDisplay([:]) == nil)
     }
 
     @Test func readsTheBattery() {

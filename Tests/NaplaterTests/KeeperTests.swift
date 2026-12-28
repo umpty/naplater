@@ -426,6 +426,7 @@ struct KeeperTests {
 
   @Test(arguments: [
     (Lid.Lock.never, "Will sleep: account has no password"),
+    (.unsure, "Will sleep: turn on FileVault first"),
     (.watch, "Will sleep: a watch unlocks this Mac"),
     (.unknown, "Will sleep unless the Mac locks at once"),
   ])

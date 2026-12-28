@@ -4,9 +4,10 @@ package import Foundation
 import IOKit
 import IOKit.graphics
 import IOKit.pwr_mgt
-package import LocalAuthentication
+import LocalAuthentication
 package import NaplaterCore
 import OSLog
+import OpenDirectory
 
 /// The real lid. Everything here needs no rights, and the kernel forgets it at a restart.
 @MainActor
@@ -15,11 +16,14 @@ package final class SystemLid: LidMachine {
   /// `kIOPMMessageClamshellStateChange`, which is a macro that Swift does not see.
   private static let lidChanged: UInt32 = 0xe003_4100
   private static let mostDisplays = 16
+  /// Asking takes a process, and what it says changes rarely.
+  private static let protectionInterval = Duration.seconds(30)
 
   package var changed: () -> Void = {}
   package var fellAsleep: () -> Void = {}
   private let around = SystemSurroundings()
   private var isHeld = false
+  private var protection: (value: Protection, moment: ContinuousClock.Instant)?
   private var notification: io_object_t = IO_OBJECT_NULL
   private var observers: [Task<Void, Never>] = []
 
@@ -52,9 +56,17 @@ package final class SystemLid: LidMachine {
     facts.isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
     facts.isLocked = Self.isLocked
     // Only asked when it counts.
-    if facts.isAlone { facts.protection = Self.protection }
+    if facts.isAlone { facts.protection = knownProtection() } else { protection = nil }
     facts.unused = Self.unused
     return facts
+  }
+
+  private func knownProtection() -> Protection {
+    let now = ContinuousClock.now
+    if let protection, now - protection.moment < Self.protectionInterval { return protection.value }
+    let value = Self.protection
+    protection = (value, now)
+    return value
   }
 
   package func hold(_ isOn: Bool) -> Bool {
@@ -109,26 +121,54 @@ package final class SystemLid: LidMachine {
     return start <= now.timeIntervalSince1970 + 1
   }
 
-  /// Asks what macOS would ask for, and tries nothing, so no login can fail.
-  package static var protection: Protection {
-    protection(
-      password: refusal(.deviceOwnerAuthentication),
-      watch: refusal(.deviceOwnerAuthenticationWithCompanion))
+  /// No password is tried, because each try that fails leaves a line about a failed login. Whether there is one is only
+  /// known from FileVault, which takes no account without a password.
+  package nonisolated static var protection: Protection {
+    if canWatchUnlock { return .watch }
+    return protection(authorities: authorities, isEncrypted: isEncrypted)
   }
 
-  /// Both are why macOS could not ask for it, and nothing when it could.
-  package static func protection(password: LAError.Code?, watch: LAError.Code?) -> Protection {
-    switch password {
-    case .passcodeNotSet: .none
-    case nil: watch == nil ? .watch : .password
-    default: .unknown
-    }
+  /// `authorities` say how macOS checks the password of the account. Nothing when they cannot be read, and empty when
+  /// there is no password.
+  package nonisolated static func protection(authorities: [String]?, isEncrypted: Bool)
+    -> Protection
+  {
+    guard let authorities else { return .unknown }
+    if authorities.isEmpty { return .none }
+    let isUnlockingTheDisk = authorities.contains { $0.contains(";SecureToken;") }
+    return isEncrypted && isUnlockingTheDisk ? .password : .unknown
   }
 
-  private static func refusal(_ policy: LAPolicy) -> LAError.Code? {
-    var problem: NSError?
-    if unsafe LAContext().canEvaluatePolicy(policy, error: &problem) { return nil }
-    return (problem as? LAError)?.code ?? .invalidContext
+  private nonisolated static var canWatchUnlock: Bool {
+    unsafe LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithCompanion, error: nil)
+  }
+
+  private nonisolated static var authorities: [String]? {
+    // SAFETY: each call hands over one reference, which is taken here, and nobody asks for the error.
+    guard
+      let node = unsafe ODNodeCreateWithNodeType(
+        nil, nil, ODNodeType(kODNodeTypeLocalNodes), nil)?.takeRetainedValue(),
+      let account = unsafe ODNodeCopyRecord(
+        node, kODRecordTypeUsers, NSUserName() as CFString, nil, nil)?
+        .takeRetainedValue()
+    else { return nil }
+    let values = unsafe ODRecordCopyValues(
+      account, kODAttributeTypeAuthenticationAuthority, nil)?.takeRetainedValue()
+    return values as? [String] ?? []
+  }
+
+  private nonisolated static var isEncrypted: Bool {
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/bin/fdesetup")
+    process.arguments = ["isactive"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    // Its words say enough. Waiting for its end would let the run loop go on.
+    guard (try? process.run()) != nil,
+      let words = try? pipe.fileHandleForReading.readToEnd()
+    else { return false }
+    return String(decoding: words, as: UTF8.self).hasPrefix("true")
   }
 
   /// Screen Sharing posts what it gets as events too.
@@ -145,13 +185,68 @@ package final class SystemLid: LidMachine {
     guard unsafe CGGetOnlineDisplayList(UInt32(mostDisplays), &displays, &count) == .success else {
       return false
     }
-    // Without any display macOS makes one up, which has no maker. Taken for a real one, a Mac in a bag would count as
-    // one on a desk.
-    return displays.prefix(Int(count)).contains { display in
-      let maker = CGDisplayVendorNumber(display)
-      return CGDisplayIsBuiltin(display) == 0
-        && ![0, UInt32(kDisplayVendorIDUnknown), .max].contains(maker)
+    // One that macOS or a program makes up is in the list too, with any maker. Taken for a real one, a Mac in a bag would
+    // count as one on a desk.
+    let outside = displays.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }
+    if outside.isEmpty { return false }
+    let connected = connectedDisplays()
+    return outside.contains {
+      connected.contains(
+        ConnectedDisplay(maker: CGDisplayVendorNumber($0), model: CGDisplayModelNumber($0)))
     }
+  }
+
+  package struct ConnectedDisplay: Hashable {
+    package let maker: UInt32
+    package let model: UInt32
+
+    package init(maker: UInt32, model: UInt32) {
+      self.maker = maker
+      self.model = model
+    }
+
+    /// As a driver describes it, on Apple silicon and on Intel.
+    package init?(_ properties: [String: Any]) {
+      let product = (properties["DisplayAttributes"] as? [String: Any])?["ProductAttributes"]
+      let values = product as? [String: Any] ?? properties
+      guard
+        let maker = (values["LegacyManufacturerID"] ?? values[kDisplayVendorID]) as? NSNumber,
+        let model = (values["ProductID"] ?? values[kDisplayProductID]) as? NSNumber
+      else { return nil }
+      self.init(maker: maker.uint32Value, model: model.uint32Value)
+    }
+  }
+
+  /// What the drivers of the displays found at the other end of a cable.
+  package static func connectedDisplays() -> Set<ConnectedDisplay> {
+    var found: Set<ConnectedDisplay> = []
+    for name in ["IOMobileFramebuffer", "IODisplayConnect"] {
+      var iterator: io_iterator_t = IO_OBJECT_NULL
+      // SAFETY: the name ends with a zero, the description is used up by the call, and the iterator is written by it.
+      guard
+        unsafe IOServiceGetMatchingServices(
+          kIOMainPortDefault, IOServiceMatching(name), &iterator) == kIOReturnSuccess
+      else { continue }
+      defer { IOObjectRelease(iterator) }
+      while case let service = IOIteratorNext(iterator), service != IO_OBJECT_NULL {
+        defer { IOObjectRelease(service) }
+        if let display = ConnectedDisplay(properties(of: service)) { found.insert(display) }
+      }
+    }
+    return found
+  }
+
+  private static func properties(of service: io_service_t) -> [String: Any] {
+    // The one in the lid has no maker here either way, and is left out before.
+    if let attributes = unsafe IORegistryEntryCreateCFProperty(
+      service, "DisplayAttributes" as CFString, nil, 0)?.takeRetainedValue()
+    {
+      return ["DisplayAttributes": attributes]
+    }
+    // SAFETY: both calls hand over one reference, which is taken here.
+    let information = unsafe IODisplayCreateInfoDictionary(
+      service, IOOptionBits(kIODisplayOnlyPreferredName))?.takeRetainedValue()
+    return information as? [String: Any] ?? [:]
   }
 
   private func listenToLid() {

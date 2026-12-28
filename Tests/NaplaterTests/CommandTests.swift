@@ -119,7 +119,7 @@ struct AnswerTests {
     #expect(problem == "This Mac has no lid")
   }
 
-  @Test(arguments: [Lid.Lock.later, .never, .watch, .unknown])
+  @Test(arguments: [Lid.Lock.later, .never, .unsure, .watch, .unknown])
   func neverPromisesTheLidWithoutTheLock(locks: Lid.Lock) async throws {
     let application = stage.application()
     stage.lidJob.locks = locks

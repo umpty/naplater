@@ -81,16 +81,18 @@ package final class SystemLidJob: LidJob {
   package func settle() async { await asking?.value }
 
   package func lock() async -> Lid.Lock {
-    switch SystemLid.protection {
+    switch await Self.protection() {
     case .none: return .never
     case .watch: return .watch
-    case .unknown: return .unknown
+    case .unknown: return .unsure
     case .password: break
     }
     let program = URL(filePath: "/usr/sbin/sysadminctl")
     let answer = try? await Launch.run(program, ["-screenLock", "status"])
     return answer.map { Self.lock($0.text) } ?? .unknown
   }
+
+  @concurrent private static func protection() async -> Protection { SystemLid.protection }
 
   package nonisolated static func lock(_ answer: String) -> Lid.Lock {
     if answer.hasSuffix("screenLock delay is immediate") { return .atOnce }
