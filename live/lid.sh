@@ -178,6 +178,8 @@ remove
 if [ -n "$password" ]; then
   echo "== the real lock"
   user=$(id -un)
+  # The checks before turned the display off, and macOS keeps the time that counted then until it is on again.
+  caffeinate -u -t 5
   sysadminctl -screenLock immediate -password "$password"
   install
   stage real=
