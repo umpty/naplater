@@ -31,18 +31,22 @@ When you close the lid, the display turns off, and with it macOS locks the Mac. 
 
 | The closed Mac stays awake | The closed Mac goes to sleep |
 |---|---|
-| while it is locked, cool enough, and on a charger or above the battery limit | when it is not locked within five seconds |
+| while it is locked, cool enough, and on a charger or above the battery limit | when it does not lock within five seconds |
+| while somebody who unlocked it works on it, as over Screen Sharing | when it was unlocked, nobody used it for two minutes, and it does not lock again |
 | while another display is connected. Then nothing is locked or turned off | on battery below the battery limit, and always below 10 percent |
 | | when macOS reports that it is seriously hot |
+| | when nobody would be asked for a password |
 | | when the time is over, or naplater is turned off or ends |
 
-Locked means that macOS asks for the password as soon as somebody opens the Mac. That is so when System Settings, Lock Screen asks for it immediately after the display turned off. With any other choice there, the closed Mac goes to sleep, and the menu says so before you close it. So a Mac that stays awake in a bag cannot be opened and used by somebody else.
+Locked means that macOS asks for the password as soon as somebody opens the Mac. That is so when System Settings, Lock Screen asks for it immediately after the display turned off, the account has a password, and no Apple Watch nearby unlocks the Mac. Otherwise the closed Mac goes to sleep, and the menu says so before you close it. naplater looks every five seconds for as long as the lid is closed. It asks macOS what it would ask for, and never tries a password.
+
+Whoever unlocks a closed Mac, as over Screen Sharing, may work on it. When nobody typed or moved the pointer for two minutes, the display turns off and the Mac locks again. So for up to two minutes after that work, somebody who opens the Mac can use it.
 
 With another display on a charger the battery limit and the heat do not count, because macOS keeps the Mac awake there by itself. What happened is in the menu when you open the Mac again.
 
-It never outlasts naplater: when naplater quits, is killed, moved to the bin or replaced, the lid counts again, and a closed Mac goes to sleep. A process of its own sees to that, and macOS starts it again when somebody kills it. A restart clears everything.
+When naplater quits, is killed, moved to the bin or replaced, the lid counts again, and a closed Mac goes to sleep. A process of its own sees to that. It runs from a copy outside of the application, and macOS starts it again when somebody kills it. Only when both are killed and the application and its folder in Application Support are removed, all in the same second, can nobody do it any more. Opening naplater again repairs that, and so does a restart.
 
-Tested with the real kernel and a made lid, but not yet for hours on a real MacBook: when a charger or a display is connected or taken away while the lid is closed, or another program changes the same switch of macOS, the Mac may sleep all the same.
+This was tested with the real kernel and a made lid, not with a real MacBook. Not tested are real sleep with the lid closed, the heat, an hour closed on battery, and a charger or a display that comes or goes while the lid is closed. macOS may put the Mac to sleep then all the same. Nor was an Apple Watch tested.
 
 ### Triggers
 
@@ -94,7 +98,7 @@ After each change naplater reads the list of macOS, and only what is in it count
 
 The list leaves out what does not stop sleep, such as what only concerns disks, and naplater itself.
 
-It asks for no permission and opens no network connection. While With Lid Closed is on, it has a job in launchd, and at no other time.
+It asks for no permission and opens no network connection. While With Lid Closed is on, it has a job in launchd and three files for it, and at no other time.
 
 ## Configuration
 

@@ -16,7 +16,8 @@
 static int stage(const char *name, int flags) {
   const char *folder = getenv("NAPLATER_STAGE");
   char path[512];
-  if (!folder || snprintf(path, sizeof path, "%s/%s", folder, name) >= (int)sizeof path) return -1;
+  if (!folder) folder = "/tmp/naplater-stage";
+  if (snprintf(path, sizeof path, "%s/%s", folder, name) >= (int)sizeof path) return -1;
   return open(path, flags | O_CLOEXEC, 0600);
 }
 
@@ -95,6 +96,7 @@ static CFDictionaryRef describe(CFTypeRef blob, CFTypeRef source) {
 }
 
 static CFDictionaryRef session(void) {
+  if (is_there("real")) return CGSessionCopyCurrentDictionary();
   // The file says in how many seconds the password counts.
   char digits[16] = "";
   int file = stage("locked", O_RDONLY);
@@ -112,6 +114,16 @@ static CFDictionaryRef session(void) {
       NULL, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
   CFRelease(number);
   return answer;
+}
+
+static CFTimeInterval unused(CGEventSourceStateID state, CGEventType type) {
+  char digits[16] = "";
+  int file = stage("unused", O_RDONLY);
+  if (file < 0) return CGEventSourceSecondsSinceLastEventType(state, type);
+  ssize_t length = read(file, digits, sizeof digits - 1);
+  digits[length > 0 ? length : 0] = 0;
+  close(file);
+  return atof(digits);
 }
 
 static CGError displays(uint32_t most, CGDirectDisplayID *list, uint32_t *count) {
@@ -132,4 +144,5 @@ REPLACE(property, IORegistryEntryCreateCFProperty);
 REPLACE(sources, IOPSCopyPowerSourcesList);
 REPLACE(describe, IOPSGetPowerSourceDescription);
 REPLACE(session, CGSessionCopyCurrentDictionary);
+REPLACE(unused, CGEventSourceSecondsSinceLastEventType);
 REPLACE(displays, CGGetOnlineDisplayList);

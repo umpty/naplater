@@ -257,13 +257,14 @@ struct KeeperTests {
 
   @Test(arguments: [
     (LidEnd.battery, "Battery was low"), (.heat, "Mac was too warm"),
-    (.unlocked, "Mac did not lock"), (.refused, "Refused by macOS"),
+    (.unlocked, "Mac did not lock"), (.unprotected, "Mac would open without a password"),
+    (.refused, "Refused by macOS"),
   ])
   func whatTheGuardEndsIsOverAndSaid(reason: LidEnd, words: String) {
     let keeper = keeper()
     keeper.turnOnWithLid()
     keeper.hear(.held(5, plan: 1))
-    keeper.hear(.ended(reason))
+    keeper.hear(.ended(reason, plan: 1))
     #expect(keeper.state == .off)
     #expect(assertions.entries.isEmpty)
     #expect(Words.lid(keeper.lid) == "\(words), \(Words.time(clock.now.date))")
@@ -274,7 +275,7 @@ struct KeeperTests {
   @Test func newsOfAnOldGuardChangesNothing() {
     let keeper = keeper()
     keeper.turnOn(.endless)
-    keeper.hear(.ended(.gone))
+    keeper.hear(.ended(.gone, plan: 1))
     keeper.hear(.held(5, plan: 1))
     #expect(keeper.state == .awake(.never, nil))
     #expect(!keeper.lid.isHeld)
@@ -329,7 +330,7 @@ struct KeeperTests {
 
   @Test func saysBeforeTheLidClosesThatTheMacWillSleep() async throws {
     let keeper = keeper()
-    lidJob.locks = false
+    lidJob.locks = .later
     keeper.turnOnWithLid()
     keeper.hear(.held(5, plan: 1))
     let start = ContinuousClock.now
@@ -338,7 +339,7 @@ struct KeeperTests {
       try await Task.sleep(for: .milliseconds(1))
     }
     #expect(Words.lid(keeper.lid) == "Will sleep: password is not asked immediately")
-    lidJob.locks = true
+    lidJob.locks = .atOnce
     keeper.askAboutLock()
     while keeper.lid.lock == .later {
       try #require(ContinuousClock.now - start < .seconds(60))
@@ -372,7 +373,7 @@ struct KeeperTests {
     let keeper = keeper()
     keeper.turnOnWithLid()
     keeper.hear(.held(5, plan: 1))
-    keeper.hear(.ended(reason))
+    keeper.hear(.ended(reason, plan: 1))
     #expect(keeper.state == .off && lidJob.running == nil)
     #expect(lidJob.stops == 0)
   }
@@ -384,5 +385,60 @@ struct KeeperTests {
     keeper.turnOnWithLid(.endless)
     #expect(keeper.lid.isHeld && !keeper.lid.isStarting)
     #expect(lidJob.starts == 1)
+  }
+
+  /// One that launchd started again after it was killed, while nobody wants it.
+  @Test func aGuardThatNobodyWantsIsStopped() {
+    let keeper = keeper()
+    keeper.turnOn(.endless)
+    let before = lidJob.calls
+    keeper.hear(.held(5, plan: 1))
+    #expect(lidJob.calls == before + 1 && !keeper.lid.isWanted)
+  }
+
+  @Test func offAlwaysEndsTheGuard() {
+    let keeper = keeper()
+    keeper.turnOff()
+    #expect(lidJob.calls == 1)
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5, plan: 1))
+    keeper.hear(.ended(.battery, plan: 1))
+    let before = lidJob.calls
+    keeper.turnOff()
+    #expect(lidJob.calls == before + 1)
+    lidJob.hasLid = false
+    keeper.turnOff()
+    #expect(lidJob.calls == before + 1)
+  }
+
+  /// Turned off and on again before the last words of the first guard came.
+  @Test func theLastWordsOfTheOneBeforeEndNothing() {
+    let keeper = keeper()
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5, plan: 1))
+    keeper.turnOff()
+    keeper.turnOnWithLid()
+    keeper.hear(.ended(.stopped, plan: 1))
+    #expect(keeper.lid.isWanted && keeper.state == .awake(.never, nil))
+    keeper.hear(.held(6, plan: 2))
+    #expect(keeper.lid.isHeld)
+  }
+
+  @Test(arguments: [
+    (Lid.Lock.never, "Will sleep: account has no password"),
+    (.watch, "Will sleep: a watch unlocks this Mac"),
+    (.unknown, "Will sleep unless the Mac locks at once"),
+  ])
+  func neverPromisesWhatTheLockCannotKeep(lock: Lid.Lock, words: String) async throws {
+    let keeper = keeper()
+    lidJob.locks = lock
+    keeper.turnOnWithLid()
+    keeper.hear(.held(5, plan: 1))
+    let start = ContinuousClock.now
+    while !keeper.lid.isSettled {
+      try #require(ContinuousClock.now - start < .seconds(60))
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    #expect(!keeper.lid.isSure && Words.lid(keeper.lid) == words)
   }
 }

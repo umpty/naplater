@@ -44,6 +44,8 @@ package enum Words {
     if lid.isWanted, lid.lock == .later {
       return "Will sleep: password is not asked immediately"
     }
+    if lid.isWanted, lid.lock == .never { return "Will sleep: account has no password" }
+    if lid.isWanted, lid.lock == .watch { return "Will sleep: a watch unlocks this Mac" }
     if lid.isWanted, lid.lock == .unknown { return "Will sleep unless the Mac locks at once" }
     return lid.note.map { note in
       ([note.words] + [note.date.map(time)].compactMap(\.self)).joined(separator: ", ")

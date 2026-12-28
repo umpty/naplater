@@ -4,6 +4,7 @@ package import Foundation
 import IOKit
 import IOKit.graphics
 import IOKit.pwr_mgt
+package import LocalAuthentication
 package import NaplaterCore
 import OSLog
 
@@ -29,7 +30,9 @@ package final class SystemLid: LidMachine {
     let centers: [(NotificationCenter, Notification.Name)] = [
       (.default, ProcessInfo.thermalStateDidChangeNotification),
       (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification),
+      (NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidWakeNotification),
       (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsLocked")),
+      (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsUnlocked")),
     ]
     observers = centers.map { center, name in
       Task { [weak self] in
@@ -48,22 +51,35 @@ package final class SystemLid: LidMachine {
     facts.power = SystemSurroundings.readPower()
     facts.isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
     facts.isLocked = Self.isLocked
+    // Only asked when it counts.
+    if facts.isAlone { facts.protection = Self.protection }
+    facts.unused = Self.unused
     return facts
   }
 
   package func hold(_ isOn: Bool) -> Bool {
-    let result = RootDomain.call { connection in
-      var input: [UInt64] = [isOn ? 1 : 0]
-      // SAFETY: the call reads the one number that it is told of, and gives nothing back.
-      return unsafe IOConnectCallScalarMethod(
-        connection, UInt32(kPMSetClamshellSleepState), &input, 1, nil, nil)
-    }
+    let result = Self.ask(isOn)
     let isDone = result == kIOReturnSuccess
     if isOn != isHeld || !isDone {
       Self.log.notice("\(isOn ? "hold" : "let go", privacy: .public): \(result, privacy: .public)")
     }
     if isDone { isHeld = isOn }
     return isDone
+  }
+
+  /// Without a guard. The kernel does not say whether somebody holds the lid, so nobody can look first.
+  package static func letGo() {
+    let result = ask(false)
+    if result != kIOReturnSuccess { log.error("let go: \(result, privacy: .public)") }
+  }
+
+  private static func ask(_ isOn: Bool) -> IOReturn {
+    RootDomain.call { connection in
+      var input: [UInt64] = [isOn ? 1 : 0]
+      // SAFETY: the call reads the one number that it is told of, and gives nothing back.
+      return unsafe IOConnectCallScalarMethod(
+        connection, UInt32(kPMSetClamshellSleepState), &input, 1, nil, nil)
+    }
   }
 
   package func turnDisplayOff() {
@@ -91,6 +107,35 @@ package final class SystemLid: LidMachine {
       let start = (session["CGSSessionScreenLockedTime"] as? NSNumber)?.doubleValue
     else { return false }
     return start <= now.timeIntervalSince1970 + 1
+  }
+
+  /// Asks what macOS would ask for, and tries nothing, so no login can fail.
+  package static var protection: Protection {
+    protection(
+      password: refusal(.deviceOwnerAuthentication),
+      watch: refusal(.deviceOwnerAuthenticationWithCompanion))
+  }
+
+  /// Both are why macOS could not ask for it, and nothing when it could.
+  package static func protection(password: LAError.Code?, watch: LAError.Code?) -> Protection {
+    switch password {
+    case .passcodeNotSet: .none
+    case nil: watch == nil ? .watch : .password
+    default: .unknown
+    }
+  }
+
+  private static func refusal(_ policy: LAPolicy) -> LAError.Code? {
+    var problem: NSError?
+    if unsafe LAContext().canEvaluatePolicy(policy, error: &problem) { return nil }
+    return (problem as? LAError)?.code ?? .invalidContext
+  }
+
+  /// Screen Sharing posts what it gets as events too.
+  private static var unused: TimeInterval {
+    CGEventType(rawValue: ~0).map {
+      CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+    } ?? .infinity
   }
 
   private static var hasOutsideDisplay: Bool {

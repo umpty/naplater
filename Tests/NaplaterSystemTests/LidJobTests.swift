@@ -22,7 +22,7 @@ extension RealMac {
       }
 
       init(_ job: SystemLidJob) { self.job = job }
-      func start(limit: Int, deadline: TimeInterval?) {
+      func start(limit: Int, deadline: TimeInterval?) -> Int {
         job.start(limit: limit, deadline: deadline)
       }
       func confirm(_ process: Int32, plan: Int, ended: @escaping @MainActor () -> Void) {
@@ -31,7 +31,7 @@ extension RealMac {
       func leave() { job.leave() }
       func stop() { job.stop() }
       func settle() async { await job.settle() }
-      func locksAtOnce() async -> Bool? { true }
+      func lock() async -> Lid.Lock { .atOnce }
     }
 
     /// The real keeper and its guard, for one program that stands in for the application, in a home of its own.
@@ -49,6 +49,7 @@ extension RealMac {
       private var stage: URL { folder.appending(path: "stage") }
 
       init(_ length: Length = .endless) async throws {
+        let support = folder.appending(path: "Library/Application Support/Naplater")
         let programs = folder.appending(path: "naplater.app/Contents/MacOS")
         let stage = folder.appending(path: "stage")
         for folder in [programs, stage] {
@@ -69,10 +70,9 @@ extension RealMac {
         application.executableURL = URL(filePath: "/bin/sleep")
         application.arguments = ["600"]
         try application.run()
-        let support = folder.appending(path: "Library/Application Support/Naplater")
         job = Job(
           SystemLidJob(
-            program: program, folder: support, label: label,
+            program: program, folder: support, letGo: {}, label: label,
             environment: [
               "CFFIXED_USER_HOME": folder.path(percentEncoded: false),
               "DYLD_INSERT_LIBRARIES": recorder,
@@ -104,7 +104,7 @@ extension RealMac {
       var holder: Int32 { holders.last ?? 0 }
 
       var end: LidEnd? {
-        news.lazy.compactMap { if case .ended(let end) = $0 { end } else { nil } }.first
+        news.lazy.compactMap { if case .ended(let end, _) = $0 { end } else { nil } }.first
       }
 
       /// What the kernel was sent, without what only repeats.
@@ -115,6 +115,18 @@ extension RealMac {
         }
         return words.enumerated().filter { $0.offset == 0 || words[$0.offset - 1] != $0.element }
           .map(\.element)
+      }
+
+      private var support: URL { folder.appending(path: "Library/Application Support/Naplater") }
+
+      /// What there is for the guard.
+      func files() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: support.path(percentEncoded: false))
+          .filter { $0 != "control" }
+      }
+
+      func remove(_ name: String) throws {
+        try FileManager.default.removeItem(at: stage.appending(path: name))
       }
 
       func set(_ name: String, _ text: String = "") throws {
@@ -177,10 +189,14 @@ extension RealMac {
     private func letGo(_ bench: Bench) async throws {
       try await Self.wait("the guard ends") { bench.holders.allSatisfy(isGone) }
       try await Self.wait("the lid counts again") { bench.record() == ["hold", "let go"] }
-      try await Self.wait("launchd starts no other one") {
-        try bench.printed().map { $0.contains("state = not running") } ?? true
-      }
+      try await cleansUp(bench)
       #expect(bench.record() == ["hold", "let go"])
+    }
+
+    /// Neither the job nor its files stay, whoever ended it.
+    private func cleansUp(_ bench: Bench) async throws {
+      try await Self.wait("launchd forgets the job") { try bench.printed() == nil }
+      try await Self.wait("no file is left") { try bench.files().isEmpty }
     }
 
     /// With the lid closed. The guard asks for sleep too, after the kernel had time to do it by itself.
@@ -189,6 +205,7 @@ extension RealMac {
         bench.record() == ["hold", "let go", "sleep"]
       }
       try await Self.wait("the guard ends") { bench.holders.allSatisfy(isGone) }
+      try await cleansUp(bench)
       #expect(bench.record() == ["hold", "let go", "sleep"])
     }
 
@@ -350,6 +367,56 @@ extension RealMac {
       try await withBench { bench in
         try FileManager.default.removeItem(at: bench.bundle)
         try await letGo(bench)
+      }
+    }
+
+    /// Both killed and the application removed, before launchd can start another guard.
+    @Test(arguments: 1...20) func killedAndRemovedAtOnceLetsGo(attempt: Int) async throws {
+      try await withBench { bench in
+        let script =
+          "kill -9 \(bench.application.processIdentifier) \(bench.holder); rm -rf '\(bench.bundle.path)'"
+        #expect(try Self.run("/bin/sh", ["-c", script]).status == 0)
+        try await letGo(bench)
+      }
+    }
+
+    /// Whoever works on it goes on, and a Mac that nobody uses has to lock.
+    @Test func unlockedWhileClosedItSleepsWhenItIsNotUsed() async throws {
+      try await withBench { bench in
+        try await bench.closeLid()
+        try bench.set("unused", "5")
+        try bench.remove("locked")
+        try await Task.sleep(for: .seconds(15))
+        #expect(bench.record() == ["hold"])
+        try bench.set("unused", "121")
+        try await letGoAndSleep(bench)
+        #expect(bench.end == .unlocked)
+      }
+    }
+
+    /// Ended with the lid closed, and killed before it was done.
+    @Test func aGuardThatIsKilledAtItsEndDoesNotHoldAgain() async throws {
+      try await withBench { bench in
+        try await bench.closeLid()
+        kill(bench.holder, SIGTERM)
+        try await Self.wait("it lets go") { bench.record() == ["hold", "let go"] }
+        kill(bench.holder, SIGKILL)
+        try await letGoAndSleep(bench)
+        #expect(bench.holders.count == 1)
+      }
+    }
+
+    @Test func turnedOnAgainWhileTheGuardEndsHolds() async throws {
+      try await withBench { bench in
+        try await bench.closeLid()
+        try bench.set("battery", "9")
+        bench.look()
+        try await Self.wait("it lets go") { bench.end == .battery }
+        try bench.set("battery", "80")
+        bench.keeper.turnOnWithLid()
+        try await Self.wait("it holds again") { bench.keeper.lid.isHeld }
+        try await Task.sleep(for: .seconds(8))
+        #expect(bench.record() == ["hold", "let go", "hold"] && bench.keeper.lid.isHeld)
       }
     }
   }

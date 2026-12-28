@@ -15,13 +15,13 @@ struct LidTests {
     var isLetGo = false
     /// Without the process of the guard, which is that of the test.
     var ended: LidEnd? {
-      if case .ended(let reason) = news.last { return reason }
+      if case .ended(let reason, _) = news.last { return reason }
       return nil
     }
   }
 
   private func plan(_ number: Int, limit: Int = 10, deadline: TimeInterval? = nil) -> LidPlan {
-    LidPlan(number: number, application: 1, limit: limit, deadline: deadline)
+    LidPlan(number: number, application: 1, program: "/a", limit: limit, deadline: deadline)
   }
 
   private func start(limit: Int = 0, deadline: TimeInterval? = nil) -> (LidGuard, Log) {
@@ -65,14 +65,57 @@ struct LidTests {
     withExtendedLifetime(lid) {}
   }
 
-  @Test func whoeverUnlocksItLaterMayGoOn() {
+  /// As over Screen Sharing.
+  @Test func whoeverUnlocksItMayGoOnWhileTheyWork() {
     let (lid, log) = start()
     machine.change { $0.isClosed = true }
-    machine.change { $0.isLocked = true }
-    machine.change { $0.isLocked = false }
-    clock.pass(100)
-    #expect(machine.isHeld && log.ended == nil)
+    clock.pass(3)
+    machine.facts.isLocked = false
+    machine.facts.unused = 100
+    clock.pass(60)
+    #expect(machine.isHeld && machine.done == ["hold", "display off"])
+    machine.facts.unused = LidRules.unusedLimit
+    clock.pass(LidRules.interval)
+    #expect(machine.done == ["hold", "display off", "display off"])
+    clock.pass(3600)
+    #expect(machine.isHeld && log.ended == nil && machine.done.count == 3)
     withExtendedLifetime(lid) {}
+  }
+
+  /// Nobody was told that it was unlocked, or that it asks for nothing any more.
+  @Test func aMacThatDoesNotLockAgainSleeps() {
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    clock.pass(60)
+    #expect(machine.isHeld)
+    machine.locks = false
+    machine.facts.isLocked = false
+    machine.facts.unused = 1000
+    clock.pass(LidRules.interval)
+    #expect(machine.isHeld)
+    clock.pass(LidRules.patience)
+    #expect(!machine.isHeld && log.ended == .unlocked)
+    clock.pass(5)
+    #expect(machine.done.last == "sleep")
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test(arguments: [Protection.none, .watch, .unknown])
+  func aLockWithoutAPasswordIsNone(protection: Protection) {
+    let (lid, log) = start()
+    machine.facts.protection = protection
+    #expect(machine.isHeld)
+    machine.change { $0.isClosed = true }
+    #expect(!machine.isHeld && log.ended == .unprotected)
+    machine.facts.protection = .password
+    machine.facts.isClosed = false
+    let (other, second) = start()
+    machine.change { $0.isClosed = true }
+    clock.pass(60)
+    machine.facts.protection = protection
+    clock.pass(LidRules.interval)
+    #expect(!machine.isHeld && second.ended == .unprotected)
+    withExtendedLifetime((lid, other)) {}
   }
 
   @Test(arguments: [(0, 10), (5, 10), (10, 10), (30, 30)])
@@ -226,7 +269,7 @@ struct LidTests {
     machine.change { $0.isClosed = true }
     #expect(log.ended == .refused)
     let (other, second) = start()
-    #expect(second.news == [.ended(.refused)])
+    #expect(second.news == [.ended(.refused, plan: 1)])
     withExtendedLifetime((lid, other)) {}
   }
 
@@ -273,8 +316,32 @@ struct LidTests {
     let (lid, log) = start()
     lid.follow(plan(2, deadline: clock.now.uptime - 1))
     #expect(!machine.isHeld && log.ended == .time)
+  }
+
+  /// In the seconds before it puts a closed Mac to sleep.
+  @Test func beginsAgainWhenItIsWantedAgain() {
+    let (lid, log) = start(deadline: clock.now.uptime + 60)
+    machine.change { $0.isClosed = true }
+    clock.pass(60)
+    #expect(!machine.isHeld && log.ended == .time && !log.isFinished)
+    lid.follow(plan(2))
+    #expect(machine.isHeld && log.news.contains(.held(getpid(), plan: 2)))
+    clock.pass(3600)
+    #expect(machine.isHeld && !machine.done.contains("sleep") && !log.isFinished)
+    #expect(machine.done == ["hold", "display off", "let go", "hold", "display off"])
+  }
+
+  @Test(arguments: [LidEnd.stopped, .gone])
+  func oneThatHasToGoDoesNotBeginAgain(reason: LidEnd) {
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    lid.end(reason)
+    lid.follow(plan(2))
+    #expect(!machine.isHeld)
+    clock.pass(5)
+    #expect(log.isFinished && machine.done.last == "sleep")
     lid.follow(plan(3))
-    #expect(!machine.isHeld && log.ended == .time)
+    #expect(!machine.isHeld)
   }
 
   @Test func turnsTheDisplayOffWhenItWasLockedBefore() {
@@ -299,6 +366,7 @@ struct LidTests {
     #expect(plan(1).isValid)
     #expect(!plan(1, limit: 101).isValid && !plan(1, limit: -1).isValid)
     #expect(!plan(1, deadline: .infinity).isValid && !plan(1, deadline: .nan).isValid)
-    #expect(!LidPlan(number: 1, application: 0, limit: 10, deadline: nil).isValid)
+    #expect(!LidPlan(number: 1, application: 0, program: "/a", limit: 10, deadline: nil).isValid)
+    #expect(!LidPlan(number: 1, application: 1, program: "a", limit: 10, deadline: nil).isValid)
   }
 }
