@@ -206,8 +206,9 @@ sleep 5
 quit
 check "unused: naplater quits" $?
 sleep 15
-[ -z "$(cat "$NAPLATER_STAGE/record" 2> /dev/null)" ]
-check "unused: it sends nothing" $? "$(cat "$NAPLATER_STAGE/record")"
+# Quitting always lets go once, as turning off does. A second call would be the one for a lid that was held.
+[ "$(wc -l < "$NAPLATER_STAGE/record" | tr -d ' ')" = 1 ]
+check "unused: it lets go once and no more" $? "$(cat "$NAPLATER_STAGE/record")"
 remove
 
 if [ -n "$password" ]; then
