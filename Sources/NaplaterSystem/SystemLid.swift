@@ -62,7 +62,7 @@ package final class SystemLid: LidMachine {
       facts.protection = knownProtection()
     } else {
       protection = nil
-      if !memory.isKnown { _ = knownProtection() }
+      if !memory.isKnown { _ = memory.hear(Self.measuredProtection) }
     }
     facts.unused = Self.unused
     return facts
