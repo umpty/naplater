@@ -328,6 +328,15 @@ struct KeeperTests {
     #expect(lidJob.running == nil && !keeper.lid.isWanted)
   }
 
+  @Test func remembersAtTheEndWhetherTheLidWasWished() async {
+    let keeper = keeper()
+    await keeper.end()
+    #expect(!keeper.heldAtEnd)
+    keeper.turnOnWithLid()
+    await keeper.end()
+    #expect(keeper.heldAtEnd)
+  }
+
   @Test func saysBeforeTheLidClosesThatTheMacWillSleep() async throws {
     let keeper = keeper()
     lidJob.locks = .later

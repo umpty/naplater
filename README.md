@@ -40,7 +40,7 @@ When you close the lid, the display turns off, and with it macOS locks the Mac. 
 
 Locked means that macOS asks for the password as soon as somebody opens the Mac. That is so when System Settings, Lock Screen asks for it immediately after the display turned off, the account has a password, and no Apple Watch nearby unlocks the Mac. Otherwise the closed Mac goes to sleep, and the menu says so before you close it. naplater looks every five seconds for as long as the lid is closed.
 
-**It needs FileVault.** macOS does not tell whether an account has a password, and trying an empty one would leave a line about a failed login. With FileVault on, macOS takes no account without a password. With FileVault off nobody can be sure, so the closed Mac goes to sleep.
+**It needs FileVault.** macOS does not tell whether an account has a password, and trying an empty one would leave a line about a failed login. With FileVault on, macOS takes no account without a password, unless an administrator removed the password rules of macOS. With FileVault off nobody can be sure, so the closed Mac goes to sleep.
 
 Whoever unlocks a closed Mac, as over Screen Sharing, may work on it. When nobody typed or moved the pointer for two minutes, the display turns off and the Mac locks again. So for up to two minutes after that work, somebody who opens the Mac can use it.
 
@@ -48,7 +48,9 @@ A display that a program makes up does not count, and neither does one over the 
 
 With another display on a charger the battery limit and the heat do not count, because macOS keeps the Mac awake there by itself. What happened is in the menu when you open the Mac again.
 
-When naplater quits, is killed, moved to the bin or replaced, the lid counts again, and a closed Mac goes to sleep. A process of its own sees to that. It runs from a copy outside of the application, and macOS starts it again when somebody kills it. Only when both are killed and the application and its folder in Application Support are removed, all in the same second, can nobody do it any more. Opening naplater again repairs that, and so does a restart.
+When naplater quits, is killed, moved to the bin or replaced, the lid counts again, and a closed Mac goes to sleep. A process of its own sees to that. It runs from a copy outside of the application, and macOS starts it again when somebody kills it. One case is left. When both are killed and the application and its folder in Application Support are removed, nobody lets go any more. Opening naplater again repairs that, and so does a restart. A guard that is frozen cannot let go, so naplater does it itself when it quits.
+
+The kernel has one switch for the lid, shared by all programs. naplater makes the lid count again at every start and every Off, so another program or user that holds the lid loses it then. And when another program makes it count while naplater runs, naplater holds it again within about a minute.
 
 This was tested with the real kernel and a made lid, not with a real MacBook. Not tested are real sleep with the lid closed, the heat, an hour closed on battery, and a charger or a display that comes or goes while the lid is closed. macOS may put the Mac to sleep then all the same. Nor were an Apple Watch, a display on a Mac with Intel, and a DisplayLink adapter.
 

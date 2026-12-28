@@ -145,8 +145,12 @@ package final class Keeper {
     lidJob.stop()
   }
 
+  /// Whether the lid was wished when the program began to end, which a stuck launchd may leave held.
+  package private(set) var heldAtEnd = false
+
   /// Before the program ends.
   package func end() async {
+    heldAtEnd = lid.isWanted
     letGoOfLid()
     await lidJob.settle()
   }

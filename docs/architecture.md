@@ -52,10 +52,11 @@ Whether the Mac is kept awake is never stored. After a restart it is off.
 | The guard is killed | launchd starts it again from its copy. It holds when naplater still runs, and lets go when not |
 | Both are killed, and the application is removed | The same |
 | Both are killed, and all files are removed | The next start of naplater, or a restart |
+| The guard is frozen and naplater quits | naplater lets go of the lid itself when it quits, if it was wished |
 | The user logs out | launchd ends the guard |
 | The Mac is restarted | The kernel starts without it, and the job is known to launchd only until then |
 
-**What protects a lock.** macOS has no question for whether an account has a password: `LAContext` says yes for an empty one too. Trying the empty one does not count as a failed login and cannot lock the account, but it leaves a line about a failed one in the log, so nobody tries. What is certain without a try is FileVault: while it is on, macOS refuses an empty password for every account that unlocks the disk, and it cannot be turned on with one. Tried on macOS 15 and 27. So a Mac is protected when FileVault is on and the account has a secure token, and in every other case it sleeps. `LAContext` tells whether a watch nearby could unlock the Mac, and then it sleeps too.
+**What protects a lock.** macOS has no question for whether an account has a password: `LAContext` says yes for an empty one too. Trying the empty one does not count as a failed login and cannot lock the account, but it leaves a line about a failed one in the log, so nobody tries. What is certain without a try is FileVault: while it is on, macOS refuses an empty password for every account that unlocks the disk, and it cannot be turned on with one, unless an administrator removed the password rules of macOS. Tried on macOS 15 and 27. So a Mac is protected when FileVault is on and the account has a secure token, and in every other case it sleeps. `LAContext` tells whether a watch nearby could unlock the Mac, and then it sleeps too.
 
 **What counts as a display.** The list of macOS also has displays that a program makes up, with any maker. Only one that a driver found at the end of a cable, with the same maker and model, is real.
 

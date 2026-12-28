@@ -96,6 +96,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
   private func endNow(_ sender: NSApplication) {
     guard !hasEnded else { return }
     hasEnded = true
+    if application.keeper.heldAtEnd { SystemLid.letGo() }
     sender.reply(toApplicationShouldTerminate: true)
   }
 
