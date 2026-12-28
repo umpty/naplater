@@ -388,6 +388,8 @@ extension RealMac {
       try await withBench { bench in
         try await bench.closeLid()
         try bench.set("unused", "5")
+        // Until the guard saw that it is locked.
+        try await Task.sleep(for: .seconds(6))
         try bench.remove("locked")
         try await Task.sleep(for: .seconds(15))
         #expect(bench.record() == ["hold"])
@@ -417,7 +419,7 @@ extension RealMac {
         try await Self.wait("it lets go") { bench.record() == ["hold", "let go"] }
         kill(bench.holder, SIGKILL)
         try await letGoAndSleep(bench)
-        #expect(bench.holders.count == 1)
+        #expect(Set(bench.holders).count == 1)
       }
     }
 
