@@ -4,8 +4,6 @@
 
 Keeps a Mac awake for as long as you say or until something ends, and shows what else keeps it awake.
 
-Not released yet.
-
 ## Install and update
 
 Needs macOS 15 or newer. Open the disk image and drag naplater to Applications. To update, quit naplater first and do the same. Opened from the disk image, naplater offers to move itself, and once it is installed it ejects the image.
