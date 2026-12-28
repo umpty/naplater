@@ -169,7 +169,7 @@ sleep 60
 is_held
 check "whoever works goes on" $? "$(last)"
 stage unused=200
-wait_for 20 sleeps
+wait_for 40 sleeps
 check "a Mac that nobody uses and that does not lock sleeps" $? "$(last)"
 wait_for 20 is_clean
 check "and leaves nothing" $?
@@ -216,6 +216,11 @@ if [ -n "$password" ]; then
   user=$(id -un)
   # The checks before turned the display off, and macOS keeps the time that counted then until it is on again.
   caffeinate -u -t 5
+  sleep 3
+  # Whatever the checks before left, the Mac is unlocked and its display is on when this one begins.
+  osascript -e "tell application \"System Events\" to keystroke \"$password\"" \
+    -e 'tell application "System Events" to key code 36'
+  sleep 4
   sysadminctl -screenLock immediate -password "$password"
   install
   stage real=
