@@ -4,7 +4,7 @@ import NaplaterSystem
 
 @main
 enum Program {
-  static let version = "0.1.0"
+  static let version = "0.1.1"
   private static let startLimit = Duration.seconds(15)
   private static let checkLimit = Duration.seconds(6)
   private static let attemptInterval = Duration.milliseconds(50)
