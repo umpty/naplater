@@ -169,7 +169,7 @@ sleep 60
 is_held
 check "whoever works goes on" $? "$(last)"
 stage unused=200
-wait_for 20 sleeps
+wait_for 40 sleeps
 check "a Mac that nobody uses and that does not lock sleeps" $? "$(last)"
 wait_for 20 is_clean
 check "and leaves nothing" $?
@@ -216,6 +216,11 @@ if [ -n "$password" ]; then
   user=$(id -un)
   # The checks before turned the display off, and macOS keeps the time that counted then until it is on again.
   caffeinate -u -t 5
+  sleep 3
+  # Whatever the checks before left, the Mac is unlocked and its display is on when this one begins.
+  osascript -e "tell application \"System Events\" to keystroke \"$password\"" \
+    -e 'tell application "System Events" to key code 36'
+  sleep 4
   sysadminctl -screenLock immediate -password "$password"
   install
   stage real=
@@ -226,7 +231,15 @@ if [ -n "$password" ]; then
   look
   sleep 20
   is_held
-  check "it locks and holds" $? "$(cat "$NAPLATER_STAGE/record")"
+  held=$?
+  check "it locks and holds" $held "$(cat "$NAPLATER_STAGE/record")"
+  if [ $held != 0 ]; then
+    # What the menu says tells a lock that failed from an answer of macOS that came too late.
+    echo "     menu: $("$naplater" status --json 2>&1 | tr '\n' '|')"
+    python3 -c 'import ctypes,time;c=ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices");c.CGSessionCopyCurrentDictionary.restype=ctypes.c_void_p;f=ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");f.CFCopyDescription.restype=ctypes.c_void_p;f.CFStringGetCStringPtr.restype=ctypes.c_char_p;d=c.CGSessionCopyCurrentDictionary();s=f.CFCopyDescription(ctypes.c_void_p(d));b=ctypes.create_string_buffer(4000);f.CFStringGetCString(ctypes.c_void_p(s),b,4000,0x08000100);print("     session:",b.value.decode().replace("\n"," "),"now",int(time.time()))' 2>&1 | tail -2
+    pmset -g assertions | grep -E "UserIsActive|PreventUserIdleDisplaySleep|NoDisplaySleep" | head -5
+    log show --last 2m --info --predicate 'subsystem == "io.github.umpty.naplater"' | tail -15
+  fi
   sysadminctl -screenLock off -password "$password"
   sleep 15
   is_held

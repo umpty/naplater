@@ -6,6 +6,7 @@ import NaplaterSystem
 enum Program {
   static let version = "0.1.0"
   private static let startLimit = Duration.seconds(15)
+  private static let checkLimit = Duration.seconds(6)
   private static let attemptInterval = Duration.milliseconds(50)
 
   private enum Status: Int32 {
@@ -63,7 +64,12 @@ enum Program {
     }
     var report = try send(Request(wish, withLid: options.withLid), starts: isRequired)
     if let problem = report?.problem { throw Failure(text: problem) }
-    if options.withLid { report = try waitForLid() }
+    if options.withLid {
+      report = try waitForLid()
+    } else if report?.isChecking == true {
+      // Not for long: what stays unknown is not promised.
+      report = try wait(checkLimit) { $0.isChecking != true } ?? report
+    }
     guard let list = SystemAssertions().list() else {
       throw Failure(text: "macOS does not say what keeps the Mac awake")
     }
@@ -85,14 +91,19 @@ enum Program {
   /// The guard needs a moment to start.
   @MainActor
   private static func waitForLid() throws -> Report {
-    let limit = ContinuousClock.now + startLimit
-    while ContinuousClock.now < limit {
-      if let report = try send(Request(.report), starts: false), report.isLidSettled {
-        return report
-      }
+    if let report = try wait(startLimit, until: { $0.isLidSettled }) { return report }
+    throw Failure(text: "the Mac still sleeps when its lid is closed")
+  }
+
+  /// Looks again and again at what the last report asked, and says nothing when it did not come to an end.
+  @MainActor
+  private static func wait(_ limit: Duration, until done: (Report) -> Bool) throws -> Report? {
+    let end = ContinuousClock.now + limit
+    while ContinuousClock.now < end {
+      if let report = try send(Request(.look), starts: false), done(report) { return report }
       Thread.sleep(forTimeInterval: attemptInterval / .seconds(1))
     }
-    throw Failure(text: "the Mac still sleeps when its lid is closed")
+    return nil
   }
 
   /// What launchd starts for as long as the lid may close without sleep.

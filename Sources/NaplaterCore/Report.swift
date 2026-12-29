@@ -4,6 +4,8 @@ package import Foundation
 package struct Request: Sendable, Equatable, Codable {
   package enum Wish: Sendable, Equatable, Codable {
     case report
+    /// What the last report asked, without asking again.
+    case look
     case off
     /// As Turn On in the menu.
     case on
@@ -15,7 +17,7 @@ package struct Request: Sendable, Equatable, Codable {
   }
 
   /// Goes up when an older application would not understand the wish or a newer command not the answer.
-  package static let currentVersion = 2
+  package static let currentVersion = 3
 
   package let version: Int
   package let wish: Wish
@@ -25,7 +27,7 @@ package struct Request: Sendable, Equatable, Codable {
   /// What the guard says of itself is no question of a person, and turning off has nothing to promise.
   package var asksForLock: Bool {
     switch wish {
-    case .off, .lidNews: false
+    case .off, .lidNews, .look: false
     case .report, .on, .seconds, .until, .process: true
     }
   }
@@ -55,6 +57,8 @@ package struct Report: Sendable, Equatable, Codable {
   package let lidWords: String?
   /// Nothing about the lid is still on its way.
   package let isLidSettled: Bool
+  /// The setting of the lock is being read again, so `withLid` says nothing yet. Nothing for an older application.
+  package let isChecking: Bool?
   package let until: Date?
   package let secondsLeft: Int?
   /// How things are, in one line.
@@ -78,6 +82,7 @@ package struct Report: Sendable, Equatable, Codable {
     withLid = keeper.lid.isSure && !keeper.lid.isChecking
     lidWords = Words.lid(keeper.lid)
     isLidSettled = keeper.lid.isSettled
+    isChecking = keeper.lid.isChecking
     until = keeper.endDate
     secondsLeft = keeper.timeLeft.map { Int($0.rounded(.up)) }
     words = Words.state(of: keeper)

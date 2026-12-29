@@ -264,7 +264,7 @@ check("only the display is held", kinds() == ["PreventUserIdleDisplaySleep"], "\
 check("Mac is chosen", choose("Mac"))
 check("only the Mac is held", kinds() == ["PreventUserIdleSystemSleep"], "\(kinds())")
 check("Turn Off is chosen", choose("Turn Off"))
-check("nothing is held after it", listed().isEmpty)
+check("nothing is held after it", waitFor(5) { listed().isEmpty } != nil, "\(listed())")
 check("Mac and Display is chosen", choose("Mac and Display"))
 
 func subitem(_ parent: String, _ label: String?) -> Bool {

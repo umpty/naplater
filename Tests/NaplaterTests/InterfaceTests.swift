@@ -35,6 +35,19 @@ struct InterfaceTests {
     #expect(assertions.entries.isEmpty)
   }
 
+  /// The time ended while the menu was open, and the line still says Turn Off.
+  @Test func aClickDoesWhatTheLineSaid() throws {
+    try click("15 Minutes")
+    open()
+    let item = menu.items[0]
+    #expect(item.title == "Turn Off")
+    clock.pass(16 * 60)
+    #expect(application.look.face == .asleep)
+    let action = try #require(item.action)
+    #expect(NSApplication.shared.sendAction(action, to: item.target, from: item))
+    #expect(application.look.face == .asleep && assertions.entries.isEmpty)
+  }
+
   @Test func openingAndClosingTheMenuChangesNothing() throws {
     for isOn in [false, true] {
       if isOn { try click("Turn On") }

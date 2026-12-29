@@ -25,6 +25,7 @@ package final class SystemLid: LidMachine {
   private let around = SystemSurroundings()
   private var isHeld = false
   private var protection: (value: Protection, moment: ContinuousClock.Instant)?
+  private var memory = ProtectionMemory()
   private var notification: io_object_t = IO_OBJECT_NULL
   private var observers: [Task<Void, Never>] = []
 
@@ -56,8 +57,13 @@ package final class SystemLid: LidMachine {
     facts.power = SystemSurroundings.readPower()
     facts.isHot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
     facts.isLocked = Self.isLocked
-    // Only asked when it counts.
-    if facts.isAlone { facts.protection = knownProtection() } else { protection = nil }
+    // Only asked when it counts, and once before that, so that a slow answer later has an older one to fall back on.
+    if facts.isAlone {
+      facts.protection = knownProtection()
+    } else {
+      protection = nil
+      if !memory.isKnown { _ = memory.hear(Self.measuredProtection) }
+    }
     facts.unused = Self.unused
     return facts
   }
@@ -65,8 +71,10 @@ package final class SystemLid: LidMachine {
   private func knownProtection() -> Protection {
     let now = ContinuousClock.now
     if let protection, now - protection.moment < Self.protectionInterval { return protection.value }
-    let value = Self.protection
-    protection = (value, now)
+    let answer = Self.measuredProtection
+    let value = memory.hear(answer)
+    // One that did not come is asked again at the next look.
+    protection = answer.map { _ in (value, now) }
     return value
   }
 
@@ -124,9 +132,34 @@ package final class SystemLid: LidMachine {
 
   /// No password is tried, because each try that fails leaves a line about a failed login. Whether there is one is only
   /// known from FileVault, which takes no account without a password.
-  package nonisolated static var protection: Protection {
-    if canWatchUnlock { return .watch }
+  package nonisolated static var protection: Protection { measuredProtection ?? .unknown }
+
+  /// Nothing when one of the questions was not answered in time.
+  package nonisolated static var measuredProtection: Protection? {
+    guard let watch = bounded(within: questionLimit, { canWatchUnlock }) else { return nil }
+    if watch { return .watch }
+    guard let authorities = bounded(within: questionLimit, { authorities }),
+      let isEncrypted = isEncrypted(asking: fdesetup)
+    else { return nil }
     return protection(authorities: authorities, isEncrypted: isEncrypted)
+  }
+
+  private nonisolated static let questionLimit: TimeInterval = 2
+
+  /// What `work` gives, or nothing when it takes longer than `limit`. It goes on in a thread of its own, which is left
+  /// behind.
+  package nonisolated static func bounded<T: Sendable>(
+    within limit: TimeInterval, _ work: @escaping @Sendable () -> T
+  ) -> T? {
+    let answer = Mutex<T?>(nil)
+    let done = DispatchSemaphore(value: 0)
+    Thread {
+      let value = work()
+      answer.withLock { $0 = value }
+      done.signal()
+    }.start()
+    guard done.wait(timeout: .now() + limit) == .success else { return nil }
+    return answer.withLock { $0 }
   }
 
   /// `authorities` say how macOS checks the password of the account. Nothing when they cannot be read, and empty when
@@ -158,16 +191,14 @@ package final class SystemLid: LidMachine {
     return values as? [String] ?? []
   }
 
-  private nonisolated static var isEncrypted: Bool { isEncrypted(asking: fdesetup) }
-
   private nonisolated static let fdesetup = URL(filePath: "/usr/bin/fdesetup")
-  /// A guard that waits for it for ever would look at nothing else. One that hangs counts as not protecting.
+  /// A guard that waits for it for ever would look at nothing else.
   private nonisolated static let fdesetupLimit: TimeInterval = 3
 
   /// Its words say enough. Waiting for its end would let the run loop go on.
   package nonisolated static func isEncrypted(
     asking program: URL, within limit: TimeInterval = fdesetupLimit
-  ) -> Bool {
+  ) -> Bool? {
     let process = Process()
     process.executableURL = program
     process.arguments = ["isactive"]
@@ -175,6 +206,7 @@ package final class SystemLid: LidMachine {
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
     guard (try? process.run()) != nil else { return false }
+    defer { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
     let words = Mutex(Data())
     let done = DispatchSemaphore(value: 0)
     let reader = pipe.fileHandleForReading
@@ -184,8 +216,7 @@ package final class SystemLid: LidMachine {
       done.signal()
     }.start()
     guard done.wait(timeout: .now() + limit) == .success else {
-      kill(process.processIdentifier, SIGKILL)
-      return false
+      return nil
     }
     return String(decoding: words.withLock { $0 }, as: UTF8.self).hasPrefix("true")
   }

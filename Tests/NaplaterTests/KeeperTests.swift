@@ -129,6 +129,17 @@ struct KeeperTests {
     #expect(keeper.state == .off)
   }
 
+  /// Nothing else would ask again, and the menu would say that it is not confirmed for ever.
+  @Test func letsGoAgainWhenTheSystemRefusedOnce() {
+    let keeper = keeper()
+    keeper.turnOn(.endless)
+    assertions.refusals = 2
+    keeper.turnOff()
+    #expect(keeper.state == .unconfirmed)
+    clock.pass(1)
+    #expect(keeper.state == .off && assertions.entries.isEmpty)
+  }
+
   @Test func saysSoWhenTheSystemDoesNotAnswer() {
     let keeper = keeper()
     assertions.answers = false

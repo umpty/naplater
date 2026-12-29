@@ -54,6 +54,20 @@ struct LidTests {
     withExtendedLifetime(lid) {}
   }
 
+  @Test func oneSlowAnswerEndsNothing() {
+    var memory = ProtectionMemory()
+    #expect(memory.hear(.password) == .password)
+    #expect(memory.hear(nil) == .password)
+    #expect(memory.hear(nil) == .password)
+    #expect(memory.hear(.password) == .password)
+    #expect(memory.hear(nil) == .password)
+    #expect(memory.hear(nil) == .password)
+    #expect(memory.hear(nil) == .unknown)
+    #expect(memory.hear(.password) == .password)
+    var unasked = ProtectionMemory()
+    #expect(unasked.hear(nil) == .unknown && !unasked.isKnown)
+  }
+
   @Test func aMacThatDoesNotLockSleeps() {
     machine.locks = false
     let (lid, log) = start()
@@ -61,7 +75,14 @@ struct LidTests {
     clock.pass(4.9)
     #expect(machine.isHeld)
     clock.pass(0.2)
-    #expect(!machine.isHeld && log.ended == .unlocked)
+    // A second try, because the lock can come late.
+    #expect(machine.isHeld && machine.done == ["hold", "display off", "display off"])
+    clock.pass(4.9)
+    #expect(machine.isHeld)
+    clock.pass(0.2)
+    #expect(
+      !machine.isHeld && log.ended == .unlocked
+        && machine.done.filter { $0 == "display off" }.count == 2)
     withExtendedLifetime(lid) {}
   }
 
@@ -79,6 +100,17 @@ struct LidTests {
     #expect(machine.done == ["hold", "display off", "display off"])
     clock.pass(3600)
     #expect(machine.isHeld && log.ended == nil && machine.done.count == 3)
+    withExtendedLifetime(lid) {}
+  }
+
+  @Test func aLockThatComesLateStaysOpenForTheSecondTry() {
+    machine.locks = false
+    let (lid, log) = start()
+    machine.change { $0.isClosed = true }
+    clock.pass(5.1)
+    machine.facts.isLocked = true
+    clock.pass(5)
+    #expect(machine.isHeld && log.ended == nil)
     withExtendedLifetime(lid) {}
   }
 
@@ -116,6 +148,7 @@ struct LidTests {
     machine.facts.unused = 1000
     clock.pass(LidRules.interval)
     #expect(machine.isHeld)
+    clock.pass(LidRules.patience)
     clock.pass(LidRules.patience)
     #expect(!machine.isHeld && log.ended == .unlocked)
     clock.pass(5)

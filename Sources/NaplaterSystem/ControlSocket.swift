@@ -152,19 +152,12 @@ package struct ControlSocket: Sendable {
 package final class ControlServer: Sendable {
   private let descriptor: Int32
 
-  /// How long an answer may wait for something that `settled` is to say.
-  private static let settleLimit: TimeInterval = 5
-  private static let settleInterval: TimeInterval = 0.02
-
-  /// `settled` gives the report that counts once what `answer` set going is done, and nothing before that. It is only
-  /// waited for when the request asks for the lock.
   package init(
-    _ socket: ControlSocket, answer: @escaping @MainActor @Sendable (Request) -> Report,
-    settled: @escaping @MainActor @Sendable () -> Report? = { nil }
+    _ socket: ControlSocket, answer: @escaping @MainActor @Sendable (Request) -> Report
   ) throws {
     let descriptor = try socket.listen()
     self.descriptor = descriptor
-    let thread = Thread { Self.serve(descriptor, answer, settled) }
+    let thread = Thread { Self.serve(descriptor, answer) }
     thread.name = "commands"
     thread.start()
   }
@@ -172,8 +165,7 @@ package final class ControlServer: Sendable {
   deinit { shutdown(descriptor, SHUT_RDWR) }
 
   private static func serve(
-    _ descriptor: Int32, _ answer: @escaping @MainActor @Sendable (Request) -> Report,
-    _ settled: @escaping @MainActor @Sendable () -> Report?
+    _ descriptor: Int32, _ answer: @escaping @MainActor @Sendable (Request) -> Report
   ) {
     while true {
       let connection = accept(descriptor, nil, nil)
@@ -186,27 +178,12 @@ package final class ControlServer: Sendable {
       if isOurs(connection), let data = ControlSocket.read(from: connection),
         let request = try? JSONDecoder().decode(Request.self, from: data),
         request.version == Request.currentVersion,
-        let reply = try? JSONEncoder().encode(
-          Self.report(for: request, answer: answer, settled: settled))
+        let reply = try? JSONEncoder().encode(DispatchQueue.main.sync { answer(request) })
       {
         try? ControlSocket.write(reply, to: connection)
       }
       close(connection)
     }
-  }
-
-  private static func report(
-    for request: Request, answer: @escaping @MainActor @Sendable (Request) -> Report,
-    settled: @escaping @MainActor @Sendable () -> Report?
-  ) -> Report {
-    let first = DispatchQueue.main.sync { answer(request) }
-    guard request.asksForLock, first.problem == nil else { return first }
-    let limit = ContinuousClock.now + .seconds(settleLimit)
-    while ContinuousClock.now < limit {
-      if let report = DispatchQueue.main.sync(execute: { settled() }) { return report }
-      Thread.sleep(forTimeInterval: settleInterval)
-    }
-    return first
   }
 
   private static func isOurs(_ connection: Int32) -> Bool {

@@ -231,12 +231,28 @@ extension RealMac {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path())
         return file
       }
-      #expect(SystemLid.isEncrypted(asking: try stand(in: "echo true"), within: 5))
-      #expect(!SystemLid.isEncrypted(asking: try stand(in: "echo false"), within: 5))
+      #expect(SystemLid.isEncrypted(asking: try stand(in: "echo true"), within: 5) == true)
+      #expect(SystemLid.isEncrypted(asking: try stand(in: "echo false"), within: 5) == false)
       let start = ContinuousClock.now
-      #expect(!SystemLid.isEncrypted(asking: try stand(in: "exec sleep 60"), within: 1))
-      #expect(!SystemLid.isEncrypted(asking: try stand(in: "echo true; exec sleep 60"), within: 1))
+      #expect(SystemLid.isEncrypted(asking: try stand(in: "exec sleep 60"), within: 1) == nil)
+      #expect(
+        SystemLid.isEncrypted(asking: try stand(in: "echo true; exec sleep 60"), within: 1) == nil)
       #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
+    /// The questions about a watch and about the account have no end of their own.
+    @Test func doesNotWaitForAQuestionThatHangs() {
+      let start = ContinuousClock.now
+      #expect(SystemLid.bounded(within: 0.2) { 5 } == 5)
+      #expect(SystemLid.bounded(within: 0.3) { Thread.sleep(forTimeInterval: 30) } == nil)
+      #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
+    @Test func endsASlowSettingOfItsOwn() async {
+      let start = ContinuousClock.now
+      let lock = await SystemLidJob.setting(
+        URL(filePath: "/bin/sleep"), ["60"], within: .milliseconds(300))
+      #expect(lock == .unknown && ContinuousClock.now - start < .seconds(10))
     }
 
     @Test func readsTheMakerOfAConnectedDisplay() {
