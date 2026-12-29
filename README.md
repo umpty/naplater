@@ -50,7 +50,7 @@ When naplater quits, is killed, moved to the bin or replaced, the lid counts aga
 
 The kernel has one switch for the lid, shared by all programs. naplater makes the lid count again at every start and every Off, so another program or user that holds the lid loses it then. And when another program makes it count while naplater runs, naplater holds it again within about a minute.
 
-This was tested with the real kernel and a made lid, not with a real MacBook. Not tested are real sleep with the lid closed, the heat, an hour closed on battery, and a charger or a display that comes or goes while the lid is closed. macOS may put the Mac to sleep then all the same. Nor were an Apple Watch, a display on a Mac with Intel, and a DisplayLink adapter.
+macOS can still put a closed Mac to sleep, so do not count on it for work that cannot be interrupted.
 
 ### Triggers
 
