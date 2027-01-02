@@ -298,6 +298,18 @@ struct LidTests {
     #expect(second.isFinished && !machine.done.contains("sleep"))
   }
 
+  /// A guard that is killed while it ends is started again, and holds again when it still finds its plan. So it says that
+  /// it ended, which removes the plan, before it lets go.
+  @Test func saysThatItEndedBeforeItLetsGo() {
+    var isHeldWhenTold: Bool?
+    let lid = LidGuard(
+      plan(1), machine: machine, clock: clock,
+      tell: { if case .ended = $0 { isHeldWhenTold = machine.isHeld } }, finish: { _ in })
+    lid.start()
+    lid.end(.stopped)
+    #expect(isHeldWhenTold == true && !machine.isHeld)
+  }
+
   @Test func nothingHoldsItAgainAfterTheEnd() {
     let (lid, _) = start()
     machine.change { $0.isClosed = true }

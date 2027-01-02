@@ -324,9 +324,10 @@ package final class LidGuard {
     guard !hasEnded else { return }
     hasEnded = true
     ending = reason
+    // First, because it removes the plan, and one that is killed from here on must not hold again.
+    tell(.ended(reason, plan: plan.number))
     // One that refuses both ways holds nothing.
     let isLetGo = machine.hold(false) || reason == .refused
-    tell(.ended(reason, plan: plan.number))
     guard machine.facts.isAtRisk else {
       clock.call(after: nil) {}
       isFinished = true
