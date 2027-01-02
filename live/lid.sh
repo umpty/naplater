@@ -222,6 +222,30 @@ if [ -n "$password" ]; then
     -e 'tell application "System Events" to key code 36'
   sleep 4
   sysadminctl -screenLock immediate -password "$password"
+  unlock() {
+    caffeinate -u -t 5
+    sleep 3
+    osascript -e "tell application \"System Events\" to keystroke \"$password\"" \
+      -e 'tell application "System Events" to key code 36'
+    sleep 4
+  }
+  major=$(sw_vers -productVersion | cut -d. -f1)
+
+  # A lock that somebody made by hand proves that a real lock is recognised, whatever the display does.
+  install
+  stage real=
+  "$naplater" on --lid
+  osascript -e 'tell application "System Events" to keystroke "q" using {control down, command down}'
+  sleep 3
+  : > "$NAPLATER_STAGE/record"
+  stage closed=
+  look
+  sleep 20
+  is_held
+  check "a lock by hand is recognised and held" $? "$(cat "$NAPLATER_STAGE/record")"
+  remove
+  unlock
+
   install
   stage real=
   "$naplater" on --lid
@@ -232,13 +256,25 @@ if [ -n "$password" ]; then
   sleep 20
   is_held
   held=$?
-  check "it locks and holds" $held "$(cat "$NAPLATER_STAGE/record")"
-  if [ $held != 0 ]; then
+  if [ $held = 0 ]; then
+    check "it locks and holds" 0
+    echo "     outcome: it locks and holds"
+  else
     # What the menu says tells a lock that failed from an answer of macOS that came too late.
-    echo "     menu: $("$naplater" status --json 2>&1 | tr '\n' '|')"
+    status=$("$naplater" status --json 2>&1 | tr '\n' '|')
+    echo "     menu: $status"
     python3 -c 'import ctypes,time;c=ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices");c.CGSessionCopyCurrentDictionary.restype=ctypes.c_void_p;f=ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");f.CFCopyDescription.restype=ctypes.c_void_p;f.CFStringGetCStringPtr.restype=ctypes.c_char_p;d=c.CGSessionCopyCurrentDictionary();s=f.CFCopyDescription(ctypes.c_void_p(d));b=ctypes.create_string_buffer(4000);f.CFStringGetCString(ctypes.c_void_p(s),b,4000,0x08000100);print("     session:",b.value.decode().replace("\n"," "),"now",int(time.time()))' 2>&1 | tail -2
     pmset -g assertions | grep -E "UserIsActive|PreventUserIdleDisplaySleep|NoDisplaySleep" | head -5
     log show --last 2m --info --predicate 'subsystem == "io.github.umpty.naplater"' | tail -15
+    # On 15 a virtual Mac did not lock when its display went off. The one other result that is right there is that the
+    # Mac is let go and goes to sleep, with nothing left. Anything else is a failure, also on 15.
+    if [ "$major" = 15 ] && wait_for 20 sleeps && [[ $status == *'"state":"off"'* ]] \
+      && [[ $status == *'"lid":"Mac did not lock'* ]] && wait_for 20 is_clean; then
+      check "it does not lock, so the Mac sleeps and nothing is left" 0
+      echo "     outcome: Mac did not lock (macOS 15)"
+    else
+      check "it locks and holds" 1 "$(cat "$NAPLATER_STAGE/record")"
+    fi
   fi
   sysadminctl -screenLock off -password "$password"
   sleep 15

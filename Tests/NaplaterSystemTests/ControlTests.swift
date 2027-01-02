@@ -204,14 +204,39 @@ extension RealMac {
       let path = home.socket.path
       for junk in [
         Data(), Data("{}".utf8), Data([0, 255, 1]), Data(repeating: 65, count: 1_000_000),
-        Data((String(repeating: " ", count: 20_000) + #"{"version":2,"wish":{"off":{}}}"#).utf8),
+        Data((String(repeating: " ", count: 20_000) + #"{"version":3,"wish":{"off":{}}}"#).utf8),
         Data(#"{"version":99,"wish":{"off":{}}}"#.utf8),
-        Data(#"{"version":2,"wish":{"until":{"_0":1e999}}}"#.utf8),
+        Data(#"{"version":3,"wish":{"until":{"_0":1e999}}}"#.utf8),
       ] {
         await Self.send(junk, to: path)
       }
       #expect(asked == 0)
       #expect(try await run(["off"], home).status == 0)
+      withExtendedLifetime(server) {}
+    }
+
+    /// The update from 0.1.0 rests on it: a command and an application of two versions neither understand nor answer each
+    /// other, and the words say what to do.
+    @Test func refusesAnotherVersion() async throws {
+      #expect(Request.currentVersion == 3)
+      let home = Home()
+      let off = try reply()
+      var asked = 0
+      let server = try ControlServer(home.socket) { _ in
+        asked += 1
+        return off
+      }
+      for version in [2, 4, 0] {
+        do {
+          _ = try home.socket.send(Request(.report, version: version))
+          Issue.record("version \(version) was answered")
+        } catch ControlProblem.failed(let text) {
+          #expect(text.contains("another version"), Comment(rawValue: text))
+        }
+      }
+      #expect(asked == 0)
+      #expect(try await run(["status"], home).status == 0)
+      #expect(asked == 1)
       withExtendedLifetime(server) {}
     }
 

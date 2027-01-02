@@ -370,7 +370,7 @@ extension RealMac {
     }
 
     @Test func answersFromTheTerminal() throws {
-      #expect(try run(["--version"]).output == "0.1.0\n")
+      #expect(try run(["--version"]).output == "0.1.1\n")
       #expect(try run(["--help"]).output.hasPrefix("USAGE"))
       #expect(try run(["-h"]).status == 0)
       let wrong = try run(["nonsense"])
